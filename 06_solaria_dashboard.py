@@ -256,9 +256,8 @@ def sso_state_at_epoch(epoch_s: float):
     slant range (km), elevation angle (deg), and azimuth (deg) from RSOC Adelaide Lot 14.
     """
     inc = math.radians(INC_DEG)
-    # Nodal orbital period including first-order J2 secular correction
     n_kep = math.sqrt(MU_KM3_S2 / (SMA_KM ** 3))
-    p_over_a = 1.0  # circular orbit e = 0
+    p_over_a = 1.0
     raan_dot_rad_s = (
         -1.5 * n_kep * J2 * ((R_EARTH_KM / (SMA_KM * p_over_a)) ** 2) * math.cos(inc)
     )
@@ -267,26 +266,20 @@ def sso_state_at_epoch(epoch_s: float):
     )
     nodal_period_s = (2.0 * math.pi) / arg_lat_dot_rad_s
 
-    # Anchor epoch at J2000.0 (2000-01-01T12:00:00Z = 946728000 s) with Dawn-Dusk RAAN aligned to Sun
     dt_j2000 = epoch_s - 946728000.0
-    # Approximate solar ecliptic longitude & RAAN for dawn-dusk plane (+90 deg quadrature)
     days_j2000 = dt_j2000 / 86400.0
     sun_lon_deg = (280.460 + 0.9856474 * days_j2000) % 360.0
     raan0_deg = (sun_lon_deg + 90.0) % 360.0
     raan_eci_deg = (raan0_deg + math.degrees(raan_dot_rad_s * dt_j2000)) % 360.0
-
-    # Greenwich Mean Sidereal Time (approx) to convert ECI longitude to ECEF / geodetic longitude
     gmst_deg = (280.46061837 + 360.98564736629 * days_j2000) % 360.0
 
     u = (arg_lat_dot_rad_s * dt_j2000) % (2.0 * math.pi)
     raan_eci = math.radians(raan_eci_deg)
 
-    # Position in ECI (km)
     x_eci = SMA_KM * (math.cos(raan_eci) * math.cos(u) - math.sin(raan_eci) * math.sin(u) * math.cos(inc))
     y_eci = SMA_KM * (math.sin(raan_eci) * math.cos(u) + math.cos(raan_eci) * math.sin(u) * math.cos(inc))
     z_eci = SMA_KM * (math.sin(u) * math.sin(inc))
 
-    # Rotate ECI -> ECEF around Z by -GMST
     gmst = math.radians(gmst_deg)
     x_ecef = math.cos(gmst) * x_eci + math.sin(gmst) * y_eci
     y_ecef = -math.sin(gmst) * x_eci + math.cos(gmst) * y_eci
@@ -296,7 +289,6 @@ def sso_state_at_epoch(epoch_s: float):
     lat_deg = math.degrees(math.atan2(z_ecef, r_xy))
     lon_deg = ((math.degrees(math.atan2(y_ecef, x_ecef)) + 180.0) % 360.0) - 180.0
 
-    # Ground station ECEF (km)
     gs_lat = math.radians(GS_LAT_DEG)
     gs_lon = math.radians(GS_LON_DEG)
     gs_r = R_EARTH_KM + GS_ALT_KM
@@ -304,7 +296,6 @@ def sso_state_at_epoch(epoch_s: float):
     gs_y = gs_r * math.cos(gs_lat) * math.sin(gs_lon)
     gs_z = gs_r * math.sin(gs_lat)
 
-    # Topocentric ENU vector from Adelaide ground station to spacecraft
     dx, dy, dz = x_ecef - gs_x, y_ecef - gs_y, z_ecef - gs_z
     slant_km = math.sqrt(dx * dx + dy * dy + dz * dz)
 
@@ -547,7 +538,6 @@ def render_mission_console():
     res = run_onboard_pipeline(flux, times, ai_model, inject_flare, st.session_state.frame_seq)
     is_alert = res["pred"] == 1 or res["current_flux"] >= 1e-5
 
-    # Store-and-forward queue: buffer frames onboard until Adelaide AOS (or forced pass test)
     if "tx_buffer" not in st.session_state:
         st.session_state.tx_buffer = []
     if "rx_archive" not in st.session_state:
@@ -1050,7 +1040,7 @@ def render_mission_console():
                 const zEci = SMA * (Math.sin(u) * Math.sin(INC));
 
                 const gmst = ((280.46061837 + 360.98564736629 * daysJ2000) % 360.0) * Math.PI / 180;
-                const xEcef = Math.cos(gmst) * xEci + Math.sin(gmst) * y_eci;
+                const xEcef = Math.cos(gmst) * xEci + Math.sin(gmst) * yEci;
                 const yEcef = -Math.sin(gmst) * xEci + Math.cos(gmst) * yEci;
                 const zEcef = zEci;
 
@@ -1286,7 +1276,6 @@ def render_mission_console():
                     draw2DTrack(-PERIOD_S * 1.0, 0, 30, 'rgba(120, 205, 235, 0.75)', 1.45, true, nowSec);
                     draw2DTrack(0, PERIOD_S * 1.0, 30, IS_ALERT ? 'rgba(225, 115, 115, 0.90)' : 'rgba(218, 205, 92, 0.88)', 1.55, true, nowSec);
 
-                    // 7-degree elevation mask ground footprint around RSOC Adelaide (-34.9203°S, 138.6086°E)
                     const gsX = lonToX(GS_LON);
                     const gsY = latToY(GS_LAT);
                     const elRad = MIN_EL * Math.PI / 180;
