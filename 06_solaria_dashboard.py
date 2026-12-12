@@ -483,7 +483,6 @@ def render_mission_console():
     res = run_onboard_pipeline(flux, times, ai_model, inject_flare, st.session_state.frame_seq)
     is_alert = res["pred"] == 1 or res["current_flux"] >= 1e-5
 
-    # Maintain compact rolling packet log for the bottom strip of the 330px inspector
     if "packet_stream" not in st.session_state:
         st.session_state.packet_stream = []
 
@@ -763,8 +762,155 @@ def render_mission_console():
             </div>
         """, unsafe_allow_html=True)
 
-    # 05 // Event Log
-    st.markdown('<div class="ops-section-hdr">05 // Mission Event Log</div>', unsafe_allow_html=True)
+    # 05 // Live Animated 550 km SSO Ground Track & RSOC Lot 14 Pass View
+    st.markdown(
+        '<div class="ops-section-hdr">05 // Live SSO Ground Track &amp; RSOC Adelaide Pass View (550 km Dawn-Dusk Orbit)</div>',
+        unsafe_allow_html=True
+    )
+    alert_js = "true" if is_alert else "false"
+    components.html(f"""
+        <div style="background:#111317; border:1px solid #252830; border-radius:2px; padding:6px 10px;">
+            <canvas id="sso_canvas" style="width:100%; height:215px; display:block;"></canvas>
+        </div>
+        <script>
+            const canvas = document.getElementById('sso_canvas');
+            const ctx = canvas.getContext('2d');
+            const GS_LAT = -34.9203;
+            const GS_LON = 138.6086;
+            const INC = 97.6 * Math.PI / 180;
+            const PERIOD_S = 5739.0;
+            const IS_ALERT = {alert_js};
+
+            function resize() {{
+                const rect = canvas.getBoundingClientRect();
+                const dpr = window.devicePixelRatio || 1;
+                canvas.width = Math.max(300, Math.floor(rect.width * dpr));
+                canvas.height = Math.max(180, Math.floor(rect.height * dpr));
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            }}
+            resize();
+            window.addEventListener('resize', resize);
+
+            function lonToX(lon, w) {{ return ((lon + 180) / 360) * w; }}
+            function latToY(lat, h) {{ return ((90 - lat) / 180) * h; }}
+
+            function satPosAt(epochSec) {{
+                const argLat = (2 * Math.PI * (((epochSec % PERIOD_S) + PERIOD_S) % PERIOD_S)) / PERIOD_S;
+                const lat = Math.asin(Math.sin(INC) * Math.sin(argLat)) * 180 / Math.PI;
+                const d = new Date(epochSec * 1000);
+                const utcHrs = d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600 + d.getUTCMilliseconds() / 3600000;
+                const raan = ((90 - utcHrs * 15) % 360 + 360) % 360;
+                const lonNode = Math.atan2(Math.cos(INC) * Math.sin(argLat), Math.cos(argLat)) * 180 / Math.PI;
+                const lon = (((raan + lonNode + 180) % 360) + 360) % 360 - 180;
+                return {{ lat, lon }};
+            }}
+
+            function haversineKm(lat1, lon1, lat2, lon2) {{
+                const R = 6371;
+                const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
+                const dp = (lat2 - lat1) * Math.PI / 180, dl = (lon2 - lon1) * Math.PI / 180;
+                const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+                return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            }}
+
+            function draw() {{
+                const w = canvas.clientWidth || 900;
+                const h = canvas.clientHeight || 215;
+                ctx.clearRect(0, 0, w, h);
+
+                // Graticule grid
+                ctx.strokeStyle = '#1b1e24';
+                ctx.lineWidth = 1;
+                for (let lon = -150; lon <= 150; lon += 30) {{
+                    const x = lonToX(lon, w);
+                    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+                }}
+                for (let lat = -60; lat <= 60; lat += 30) {{
+                    const y = latToY(lat, h);
+                    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+                }}
+                // Equator
+                ctx.strokeStyle = '#262a33';
+                const eqY = latToY(0, h);
+                ctx.beginPath(); ctx.moveTo(0, eqY); ctx.lineTo(w, eqY); ctx.stroke();
+
+                const nowSec = Date.now() / 1000;
+
+                // Trailing & upcoming 95-min ground track segments
+                ctx.strokeStyle = IS_ALERT ? '#8c4646' : '#465666';
+                ctx.lineWidth = 1.3;
+                let prev = null;
+                for (let dt = -4200; dt <= 1500; dt += 30) {{
+                    const p = satPosAt(nowSec + dt);
+                    const x = lonToX(p.lon, w), y = latToY(p.lat, h);
+                    if (prev && Math.abs(x - prev.x) < w * 0.45) {{
+                        ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(x, y); ctx.stroke();
+                    }}
+                    prev = {{ x, y }};
+                }}
+
+                // RSOC Adelaide Lot Fourteen (-34.9203 S, 138.6086 E) & 2,350 km range circle
+                const gsX = lonToX(GS_LON, w);
+                const gsY = latToY(GS_LAT, h);
+                const rxDeg = (2350 / 111.32) * (w / 360);
+                const ryDeg = (2350 / 110.57) * (h / 180);
+
+                const cur = satPosAt(nowSec);
+                const gndKm = haversineKm(cur.lat, cur.lon, GS_LAT, GS_LON);
+                const slantKm = Math.sqrt(gndKm * gndKm + 550 * 550);
+                const inAOS = gndKm <= 2350;
+
+                ctx.save();
+                ctx.setLineDash([3, 3]);
+                ctx.strokeStyle = inAOS ? '#7fb08a' : '#3a404c';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.ellipse(gsX, gsY, Math.max(8, rxDeg), Math.max(5, ryDeg), 0, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+
+                // Ground station diamond
+                ctx.fillStyle = '#9bb0c1';
+                ctx.beginPath();
+                ctx.moveTo(gsX, gsY - 5); ctx.lineTo(gsX + 5, gsY);
+                ctx.lineTo(gsX, gsY + 5); ctx.lineTo(gsX - 5, gsY);
+                ctx.closePath(); ctx.fill();
+
+                ctx.fillStyle = '#9bb0c1';
+                ctx.font = '10px "JetBrains Mono", Consolas, monospace';
+                ctx.fillText('RSOC LOT 14 (-34.92°S, 138.61°E)', Math.min(w - 195, gsX + 8), Math.max(14, gsY - 6));
+
+                // Live sub-satellite marker
+                const satX = lonToX(cur.lon, w);
+                const satY = latToY(cur.lat, h);
+                ctx.fillStyle = IS_ALERT ? '#d96b6b' : '#7fb08a';
+                ctx.beginPath();
+                ctx.arc(satX, satY, 4.5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = '#eceff4';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                ctx.fillStyle = '#eceff4';
+                ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
+                const latStr = (cur.lat >= 0 ? '+' : '') + cur.lat.toFixed(1) + '°';
+                const lonStr = (cur.lon >= 0 ? '+' : '') + cur.lon.toFixed(1) + '°';
+                ctx.fillText(`SOLARIA-3U [${latStr}, ${lonStr}]`, Math.min(w - 175, satX + 8), Math.min(h - 10, satY + 12));
+
+                // Top-left live telemetry HUD inside canvas
+                ctx.fillStyle = '#8b909a';
+                ctx.font = '10px "JetBrains Mono", Consolas, monospace';
+                const aosStatus = inAOS ? 'AOS / IN RANGE' : 'OUT OF RANGE';
+                ctx.fillText(`SLANT RANGE: ${{slantKm.toFixed(0)}} km  |  PASS STATE: ${{aosStatus}}`, 10, 14);
+
+                requestAnimationFrame(draw);
+            }}
+            requestAnimationFrame(draw);
+        </script>
+    """, height=235)
+
+    # 06 // Event Log
+    st.markdown('<div class="ops-section-hdr">06 // Mission Event Log</div>', unsafe_allow_html=True)
     timeline_df = pd.DataFrame(st.session_state.event_log[::-1])
     st.dataframe(
         timeline_df,
