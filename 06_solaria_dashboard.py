@@ -1,10 +1,12 @@
 import json
+import math
 import time
 import altair as alt
 import numpy as np
 import pandas as pd
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 from sklearn.ensemble import RandomForestClassifier
 
 st.set_page_config(
@@ -14,16 +16,14 @@ st.set_page_config(
 
 st.markdown("""
     <style>
-    /* Clinical Flight-Ops / OpenMCT-style Matte Charcoal Palette */
     .stApp {
         background-color: #0d0e11;
         color: #d8dce3;
         font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
     }
     header[data-testid="stHeader"] { background-color: transparent; }
-    .block-container { padding-top: 1.6rem; padding-bottom: 1.5rem; max-width: 1480px; }
+    .block-container { padding-top: 1.4rem; padding-bottom: 1.5rem; max-width: 1480px; }
 
-    /* Flatten Streamlit native metrics into crisp instrument cells */
     div[data-testid="stMetric"] {
         background-color: #131519;
         border: 1px solid #252830;
@@ -51,7 +51,6 @@ st.markdown("""
         font-size: 0.74rem !important;
     }
 
-    /* Section Dividers */
     .ops-section-hdr {
         font-family: "JetBrains Mono", "Consolas", monospace;
         font-size: 0.72rem;
@@ -60,11 +59,10 @@ st.markdown("""
         letter-spacing: 0.08em;
         border-bottom: 1px solid #22252c;
         padding-bottom: 4px;
-        margin-top: 12px;
+        margin-top: 10px;
         margin-bottom: 8px;
     }
 
-    /* Compact Tabular Telemetry Strips */
     .strip-4 {
         display: grid;
         grid-template-columns: repeat(4, 1fr);
@@ -100,11 +98,10 @@ st.markdown("""
         font-weight: 600;
         margin-top: 2px;
     }
-    .st-nom { color: #7fb08a; }   /* Desaturated sage green */
-    .st-warn { color: #d4a054; }  /* Muted instrument amber */
-    .st-crit { color: #d96b6b; }  /* Clinical alarm crimson */
+    .st-nom { color: #7fb08a; }
+    .st-warn { color: #d4a054; }
+    .st-crit { color: #d96b6b; }
 
-    /* Status Bar */
     .ops-bar {
         display: flex;
         justify-content: space-between;
@@ -170,13 +167,39 @@ def classify_flux_level(val: float):
     if val >= 1e-4:
         return f"X{val / 1e-4:.1f}", "CRITICAL / X-CLASS", "HIGH", "SEVERE_IONOSPHERIC_D_REGION"
     if val >= 1e-5:
-        return f"M{val / 1e-5:.1f}", "WARNING / M-CLASS", "HIGH", "MODERATE_GEOEFFECTIVE"
+        return f"M{min(val / 1e-5, 9.9):.1f}", "WARNING / M-CLASS", "HIGH", "MODERATE_GEOEFFECTIVE"
     if val >= 1e-6:
-        return f"C{val / 1e-6:.1f}", "ELEVATED / C-CLASS", "MEDIUM", "SUB_FLARE_MONITORING"
-    return f"B{val / 1e-7:.1f}", "NOMINAL / QUIET SUN", "LOW", "BACKGROUND_SOLAR_MINIMUM"
+        return f"C{min(val / 1e-6, 9.9):.1f}", "ELEVATED / C-CLASS", "MEDIUM", "SUB_FLARE_MONITORING"
+    return f"B{min(val / 1e-7, 9.9):.1f}", "NOMINAL / QUIET SUN", "LOW", "BACKGROUND_SOLAR_MINIMUM"
 
 
-def run_onboard_pipeline(flux_arr: np.ndarray, times_arr: np.ndarray, model, simulated_injection: bool):
+def compute_sso_ephemeris(now_utc: pd.Timestamp):
+    """Compute instantaneous 550 km Dawn-Dusk SSO sub-satellite position & Adelaide slant range."""
+    # 550 km circular SSO: period = 95.65 min (5739 s), inclination = 97.6 deg
+    period_s = 5739.0
+    inc_rad = math.radians(97.6)
+    epoch_s = now_utc.timestamp()
+    arg_lat = (2.0 * math.pi * (epoch_s % period_s)) / period_s
+
+    lat_deg = math.degrees(math.asin(math.sin(inc_rad) * math.sin(arg_lat)))
+    # RAAN anchored to 06:00/18:00 LTAN Dawn-Dusk plane
+    utc_hours = now_utc.hour + now_utc.minute / 60.0 + now_utc.second / 3600.0
+    raan_deg = (90.0 - utc_hours * 15.0) % 360.0
+    lon_node = math.degrees(math.atan2(math.cos(inc_rad) * math.sin(arg_lat), math.cos(arg_lat)))
+    lon_deg = ((raan_deg + lon_node + 180.0) % 360.0) - 180.0
+
+    # Great-circle distance to Adelaide GS01 (-34.03 S, 138.60 E)
+    gs_lat, gs_lon = math.radians(-34.03), math.radians(138.60)
+    s_lat, s_lon = math.radians(lat_deg), math.radians(lon_deg)
+    dlat, dlon = s_lat - gs_lat, s_lon - gs_lon
+    a = math.sin(dlat / 2) ** 2 + math.cos(gs_lat) * math.cos(s_lat) * math.sin(dlon / 2) ** 2
+    ground_km = 6371.0 * 2.0 * math.asin(min(1.0, math.sqrt(a)))
+    slant_km = math.sqrt(ground_km ** 2 + 550.0 ** 2)
+    in_aos = ground_km <= 2350.0
+    return lat_deg, lon_deg, slant_km, in_aos
+
+
+def run_onboard_pipeline(flux_arr: np.ndarray, times_arr: np.ndarray, model, simulated_injection: bool, frame_seq: int):
     t_start = time.perf_counter()
 
     raw_records = [
@@ -197,7 +220,7 @@ def run_onboard_pipeline(flux_arr: np.ndarray, times_arr: np.ndarray, model, sim
     conf = float(np.max(model.predict_proba(features)[0])) * 100.0
 
     current_flux = float(flux_arr[-1])
-    latest_utc = pd.to_datetime(times_arr[-1]).strftime("%Y-%m-%d %H:%M UTC")
+    sample_utc = pd.to_datetime(times_arr[-1]).strftime("%Y-%m-%d %H:%M UTC")
     f_class, alert_level, priority, sci_tag = classify_flux_level(current_flux)
     if pred == 1 and priority == "LOW":
         priority = "HIGH"
@@ -207,8 +230,9 @@ def run_onboard_pipeline(flux_arr: np.ndarray, times_arr: np.ndarray, model, sim
 
     packet = {
         "mission_id": "SOLARIA-3U",
+        "frame_seq": frame_seq,
         "ground_station": "ADELAIDE-GS01",
-        "timestamp_utc": latest_utc,
+        "sample_timestamp_utc": sample_utc,
         "data_source_provenance": {
             "reference_feed": "NOAA GOES-19 XRS (0.1-0.8 nm)",
             "payload_mode": "SIMULATED_X4.2_INJECTION" if simulated_injection else "SIMULATED_ONBOARD_SENSOR_EMULATION"
@@ -240,7 +264,7 @@ def run_onboard_pipeline(flux_arr: np.ndarray, times_arr: np.ndarray, model, sim
 
     return {
         "current_flux": current_flux,
-        "latest_utc": latest_utc,
+        "sample_utc": sample_utc,
         "f_class": f_class,
         "alert_level": alert_level,
         "priority": priority,
@@ -315,22 +339,63 @@ def build_seed_timeline(df: pd.DataFrame, model) -> list[dict]:
 
 ai_model = load_trained_ai()
 
-col_title, col_demo = st.columns([4, 1])
+# Header + Real-Time 1 Hz Browser UTC Clock & Poll Countdown
+col_title, col_clock, col_demo = st.columns([3.2, 1.8, 1.0])
 with col_title:
     st.markdown(
-        "<div style='font-family:monospace; font-size:1.15rem; font-weight:700; color:#eceff4; letter-spacing:0.03em;'>"
+        "<div style='font-family:monospace; font-size:1.12rem; font-weight:700; color:#eceff4; letter-spacing:0.03em;'>"
         "SOLARIA-3U // GROUND CONTROL &amp; FLIGHT TELEMETRY</div>"
-        "<div style='font-family:monospace; font-size:0.76rem; color:#7c828e; margin-top:2px;'>"
-        "ORBIT: 550 km DAWN-DUSK SSO | STATION: ADELAIDE (-34.03°S, 138.60°E) | SOURCE: NOAA GOES-19 REF -> SIMULATED PAYLOAD"
+        "<div style='font-family:monospace; font-size:0.74rem; color:#7c828e; margin-top:2px;'>"
+        "550 km DAWN-DUSK SSO | ADELAIDE-GS01 (-34.03°S, 138.60°E) | NOAA GOES-19 REF -> SIM PAYLOAD"
         "</div>",
         unsafe_allow_html=True
     )
+
+with col_clock:
+    components.html("""
+        <div style="
+            background:#131519; border:1px solid #252830; border-radius:2px;
+            padding:6px 12px; font-family:'JetBrains Mono',Consolas,monospace;
+            display:flex; justify-content:space-between; align-items:center;
+            color:#d8dce3; font-size:12px; font-variant-numeric:tabular-nums;
+        ">
+            <div>
+                <div style="color:#7c828e; font-size:10px;">MISSION UTC CLOCK</div>
+                <div id="utc_clock" style="font-weight:700; color:#eceff4; font-size:13px;">--:--:-- UTC</div>
+            </div>
+            <div style="text-align:right;">
+                <div style="color:#7c828e; font-size:10px;">NEXT NOAA POLL</div>
+                <div id="poll_cd" style="font-weight:700; color:#7fb08a; font-size:13px;">60s</div>
+            </div>
+        </div>
+        <script>
+            let sec = 60;
+            function tick() {
+                const now = new Date();
+                const iso = now.toISOString().replace('T', ' ').substring(0, 19) + ' UTC';
+                document.getElementById('utc_clock').textContent = iso;
+                sec = sec <= 1 ? 60 : sec - 1;
+                document.getElementById('poll_cd').textContent = sec + 's';
+            }
+            tick();
+            setInterval(tick, 1000);
+        </script>
+    """, height=54)
+
 with col_demo:
+    st.write("")
     inject_flare = st.toggle("Inject X4.2 Flare", value=False)
 
 
 @st.fragment(run_every="60s")
 def render_mission_console():
+    if "frame_seq" not in st.session_state:
+        st.session_state.frame_seq = 0
+    st.session_state.frame_seq += 1
+
+    now_utc = pd.Timestamp.now(tz="UTC")
+    lat_deg, lon_deg, slant_km, in_aos = compute_sso_ephemeris(now_utc)
+
     base_df = get_noaa_reference_telemetry().copy()
     flux = base_df["flux"].values.copy()
     times = base_df["time"].values
@@ -339,19 +404,33 @@ def render_mission_console():
         sim_ramp = np.array([2.4e-6, 8.5e-6, 1.8e-5, 6.5e-5, 1.9e-4, 3.1e-4, 3.8e-4, 4.2e-4])
         flux[-len(sim_ramp):] = sim_ramp
 
-    res = run_onboard_pipeline(flux, times, ai_model, inject_flare)
+    res = run_onboard_pipeline(flux, times, ai_model, inject_flare, st.session_state.frame_seq)
     is_alert = res["pred"] == 1 or res["current_flux"] >= 1e-5
 
     if "event_log" not in st.session_state:
         st.session_state.event_log = build_seed_timeline(base_df, ai_model)
         st.session_state.last_sig = None
+        st.session_state.last_sample_ts = res["sample_utc"]
+
+    # Log new real 1-minute NOAA telemetry frames as they arrive
+    if st.session_state.last_sample_ts != res["sample_utc"] and not inject_flare:
+        st.session_state.event_log.append({
+            "Timestamp (UTC)": res["sample_utc"],
+            "Event": "NOAA FRAME INGEST",
+            "Class": res["f_class"],
+            "AI Output": res["ai_state"],
+            "Priority": res["priority"],
+            "Log Message": f"Frame #{st.session_state.frame_seq:04d} ingested: {res['f_class']} ({res['current_flux']:.2e} W/m²)"
+        })
+        st.session_state.event_log = st.session_state.event_log[-10:]
+        st.session_state.last_sample_ts = res["sample_utc"]
 
     current_sig = (res["f_class"][0], res["ai_state"], res["priority"], inject_flare)
     if st.session_state.last_sig != current_sig:
         if st.session_state.last_sig is not None:
             if inject_flare:
                 st.session_state.event_log.append({
-                    "Timestamp (UTC)": res["latest_utc"],
+                    "Timestamp (UTC)": now_utc.strftime("%Y-%m-%d %H:%M:%S UTC"),
                     "Event": "X4.2 FLARE INJECTION",
                     "Class": res["f_class"],
                     "AI Output": res["ai_state"],
@@ -363,7 +442,7 @@ def render_mission_console():
                 })
             else:
                 st.session_state.event_log.append({
-                    "Timestamp (UTC)": res["latest_utc"],
+                    "Timestamp (UTC)": now_utc.strftime("%Y-%m-%d %H:%M:%S UTC"),
                     "Event": "NOMINAL RECOVERY",
                     "Class": res["f_class"],
                     "AI Output": res["ai_state"],
@@ -373,10 +452,12 @@ def render_mission_console():
             st.session_state.event_log = st.session_state.event_log[-10:]
         st.session_state.last_sig = current_sig
 
-    # 01 // Ground Segment
-    st.markdown('<div class="ops-section-hdr">01 // Ground Segment &amp; RF Link</div>', unsafe_allow_html=True)
-    rx_label = "PRIORITY QUEUE" if is_alert else "HEALTHY"
+    # 01 // Ground Segment & Orbital Pass Geometry
+    st.markdown('<div class="ops-section-hdr">01 // Ground Segment, RF Link &amp; SSO Ephemeris</div>', unsafe_allow_html=True)
+    rx_label = "PRIORITY QUEUE" if is_alert else f"HEALTHY (FRAME #{st.session_state.frame_seq:04d})"
     rx_cls = "st-warn" if is_alert else "st-nom"
+    pass_label = f"AOS ACTIVE ({slant_km:,.0f} km)" if in_aos else f"ORBITAL PROPAGATION ({lat_deg:+.1f}°, {lon_deg:+.1f}°)"
+    pass_cls = "st-nom" if in_aos else "cell-v"
 
     st.markdown(f"""
         <div class="strip-4">
@@ -385,16 +466,16 @@ def render_mission_console():
                 <div class="cell-v st-nom">ONLINE (S-BAND / UHF)</div>
             </div>
             <div class="cell">
-                <div class="cell-k">Ground Station</div>
-                <div class="cell-v">ADELAIDE-GS01 (-34.03°S, 138.60°E)</div>
+                <div class="cell-k">Ground Station / Pass</div>
+                <div class="cell-v {pass_cls}">ADELAIDE | {pass_label}</div>
             </div>
             <div class="cell">
                 <div class="cell-k">Packet Reception</div>
                 <div class="cell-v {rx_cls}">{rx_label}</div>
             </div>
             <div class="cell">
-                <div class="cell-k">Last Contact</div>
-                <div class="cell-v">{res["latest_utc"]}</div>
+                <div class="cell-k">Latest NOAA Sample</div>
+                <div class="cell-v">{res["sample_utc"]}</div>
             </div>
         </div>
     """, unsafe_allow_html=True)
