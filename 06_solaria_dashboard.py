@@ -800,7 +800,7 @@ def render_mission_console():
                 const d = new Date(epochSec * 1000);
                 const utcHrs = d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600 + d.getUTCMilliseconds() / 3600000;
                 const raan = ((90 - utcHrs * 15) % 360 + 360) % 360;
-                const lonNode = Math.atan2(Math.cos(INC) * Math.sin(argLat), Math.cos(argLat)) * 180 / Math.PI;
+                const lonNode = Math.atan2(Math.cos(INC) * Math.sin(argLat), Math.cos(arg_lat)) * 180 / Math.PI;
                 const lon = (((raan + lonNode + 180) % 360) + 360) % 360 - 180;
                 return {{ lat, lon }};
             }}
@@ -818,7 +818,6 @@ def render_mission_console():
                 const h = canvas.clientHeight || 215;
                 ctx.clearRect(0, 0, w, h);
 
-                // Graticule grid
                 ctx.strokeStyle = '#1b1e24';
                 ctx.lineWidth = 1;
                 for (let lon = -150; lon <= 150; lon += 30) {{
@@ -829,14 +828,12 @@ def render_mission_console():
                     const y = latToY(lat, h);
                     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
                 }}
-                // Equator
                 ctx.strokeStyle = '#262a33';
                 const eqY = latToY(0, h);
                 ctx.beginPath(); ctx.moveTo(0, eqY); ctx.lineTo(w, eqY); ctx.stroke();
 
                 const nowSec = Date.now() / 1000;
 
-                // Trailing & upcoming 95-min ground track segments
                 ctx.strokeStyle = IS_ALERT ? '#8c4646' : '#465666';
                 ctx.lineWidth = 1.3;
                 let prev = null;
@@ -849,7 +846,6 @@ def render_mission_console():
                     prev = {{ x, y }};
                 }}
 
-                // RSOC Adelaide Lot Fourteen (-34.9203 S, 138.6086 E) & 2,350 km range circle
                 const gsX = lonToX(GS_LON, w);
                 const gsY = latToY(GS_LAT, h);
                 const rxDeg = (2350 / 111.32) * (w / 360);
@@ -869,7 +865,6 @@ def render_mission_console():
                 ctx.stroke();
                 ctx.restore();
 
-                // Ground station diamond
                 ctx.fillStyle = '#9bb0c1';
                 ctx.beginPath();
                 ctx.moveTo(gsX, gsY - 5); ctx.lineTo(gsX + 5, gsY);
@@ -880,7 +875,6 @@ def render_mission_console():
                 ctx.font = '10px "JetBrains Mono", Consolas, monospace';
                 ctx.fillText('RSOC LOT 14 (-34.92°S, 138.61°E)', Math.min(w - 195, gsX + 8), Math.max(14, gsY - 6));
 
-                // Live sub-satellite marker
                 const satX = lonToX(cur.lon, w);
                 const satY = latToY(cur.lat, h);
                 ctx.fillStyle = IS_ALERT ? '#d96b6b' : '#7fb08a';
@@ -895,9 +889,8 @@ def render_mission_console():
                 ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
                 const latStr = (cur.lat >= 0 ? '+' : '') + cur.lat.toFixed(1) + '°';
                 const lonStr = (cur.lon >= 0 ? '+' : '') + cur.lon.toFixed(1) + '°';
-                ctx.fillText(`SOLARIA-3U [${latStr}, ${lonStr}]`, Math.min(w - 175, satX + 8), Math.min(h - 10, satY + 12));
+                ctx.fillText(`SOLARIA-3U [${{latStr}}, ${{lonStr}}]`, Math.min(w - 175, satX + 8), Math.min(h - 10, satY + 12));
 
-                // Top-left live telemetry HUD inside canvas
                 ctx.fillStyle = '#8b909a';
                 ctx.font = '10px "JetBrains Mono", Consolas, monospace';
                 const aosStatus = inAOS ? 'AOS / IN RANGE' : 'OUT OF RANGE';
