@@ -1,4 +1,3 @@
-import html
 import json
 import math
 import time
@@ -23,7 +22,7 @@ st.markdown("""
         font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
     }
     header[data-testid="stHeader"] { background-color: transparent; }
-    .block-container { padding-top: 1.4rem; padding-bottom: 1.5rem; max-width: 1480px; }
+    .block-container { padding-top: 1.3rem; padding-bottom: 1.5rem; max-width: 1480px; }
 
     div[data-testid="stMetric"] {
         background-color: #131519;
@@ -60,13 +59,13 @@ st.markdown("""
         letter-spacing: 0.08em;
         border-bottom: 1px solid #22252c;
         padding-bottom: 4px;
-        margin-top: 10px;
+        margin-top: 12px;
         margin-bottom: 8px;
     }
 
-    .strip-4 {
+    .strip-3 {
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
+        grid-template-columns: repeat(3, 1fr);
         border: 1px solid #252830;
         background-color: #131519;
         border-radius: 2px;
@@ -103,27 +102,6 @@ st.markdown("""
     .st-warn { color: #d4a054; }
     .st-crit { color: #d96b6b; }
 
-    .ops-bar {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        background-color: #131519;
-        border: 1px solid #252830;
-        border-left: 3px solid #6b7280;
-        border-radius: 2px;
-        padding: 7px 14px;
-        margin-bottom: 12px;
-        font-family: "JetBrains Mono", "Consolas", monospace;
-        font-size: 0.8rem;
-        color: #cfd4dc;
-    }
-    .ops-bar-alert {
-        border-left: 3px solid #c95656;
-        background-color: #1a1315;
-        color: #f0d4d4;
-    }
-
-    /* Clean Decoded Telemetry Packet Inspector (330px fixed height) */
     .pkt-box {
         height: 330px;
         background-color: #131519;
@@ -145,22 +123,13 @@ st.markdown("""
         font-family: "JetBrains Mono", "Consolas", monospace;
         font-size: 0.72rem;
     }
-    .pkt-group-title {
-        font-family: "JetBrains Mono", "Consolas", monospace;
-        font-size: 0.64rem;
-        color: #6b7280;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-        margin-top: 5px;
-        margin-bottom: 2px;
-    }
     .pkt-row {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding: 2px 0;
+        padding: 4px 0;
         border-bottom: 1px solid #1b1e24;
-        font-size: 0.77rem;
+        font-size: 0.78rem;
     }
     .pkt-row:last-child { border-bottom: none; }
     .pkt-k { color: #8b909a; }
@@ -172,12 +141,12 @@ st.markdown("""
     }
     .pkt-feed {
         margin-top: 6px;
-        padding-top: 5px;
+        padding-top: 6px;
         border-top: 1px solid #22252c;
-        height: 62px;
+        height: 76px;
         overflow-y: auto;
         font-family: "JetBrains Mono", "Consolas", monospace;
-        font-size: 0.69rem;
+        font-size: 0.7rem;
         color: #7c828e;
     }
     .pkt-feed-line {
@@ -188,7 +157,7 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-# Real J2-perturbed 550 km Dawn-Dusk SSO parameters & RSOC Adelaide Lot 14 ground station
+# 550 km J2 Dawn-Dusk SSO & RSOC Adelaide Lot 14 ground station
 R_EARTH_KM = 6378.137
 ALT_KM = 550.0
 SMA_KM = R_EARTH_KM + ALT_KM
@@ -241,28 +210,20 @@ def get_noaa_reference_telemetry():
 
 def classify_flux_level(val: float):
     if val >= 1e-4:
-        return f"X{val / 1e-4:.1f}", "CRITICAL / X-CLASS", "HIGH", "Severe Ionospheric D-Region"
+        return f"X{val / 1e-4:.1f}", "CRITICAL / X-CLASS", "HIGH"
     if val >= 1e-5:
-        return f"M{min(val / 1e-5, 9.9):.1f}", "WARNING / M-CLASS", "HIGH", "Moderate Geoeffective"
+        return f"M{min(val / 1e-5, 9.9):.1f}", "WARNING / M-CLASS", "HIGH"
     if val >= 1e-6:
-        return f"C{min(val / 1e-6, 9.9):.1f}", "ELEVATED / C-CLASS", "MEDIUM", "Sub-Flare Monitoring"
-    return f"B{min(val / 1e-7, 9.9):.1f}", "NOMINAL / QUIET SUN", "LOW", "Background Solar Minimum"
+        return f"C{min(val / 1e-6, 9.9):.1f}", "ELEVATED / C-CLASS", "MEDIUM"
+    return f"B{min(val / 1e-7, 9.9):.1f}", "NOMINAL / QUIET SUN", "LOW"
 
 
 def sso_state_at_epoch(epoch_s: float):
-    """
-    Propagate a circular 550 km Dawn-Dusk Sun-Synchronous Orbit with J2 nodal regression
-    and Earth rotation (GMST / sub-solar RAAN lock), returning sub-satellite lat/lon,
-    slant range (km), elevation angle (deg), and azimuth (deg) from RSOC Adelaide Lot 14.
-    """
     inc = math.radians(INC_DEG)
     n_kep = math.sqrt(MU_KM3_S2 / (SMA_KM ** 3))
-    p_over_a = 1.0
-    raan_dot_rad_s = (
-        -1.5 * n_kep * J2 * ((R_EARTH_KM / (SMA_KM * p_over_a)) ** 2) * math.cos(inc)
-    )
+    raan_dot_rad_s = -1.5 * n_kep * J2 * ((R_EARTH_KM / SMA_KM) ** 2) * math.cos(inc)
     arg_lat_dot_rad_s = n_kep * (
-        1.0 + 1.5 * J2 * ((R_EARTH_KM / (SMA_KM * p_over_a)) ** 2) * (4.0 - 5.0 * (math.sin(inc) ** 2))
+        1.0 + 1.5 * J2 * ((R_EARTH_KM / SMA_KM) ** 2) * (4.0 - 5.0 * (math.sin(inc) ** 2))
     )
     nodal_period_s = (2.0 * math.pi) / arg_lat_dot_rad_s
 
@@ -303,16 +264,11 @@ def sso_state_at_epoch(epoch_s: float):
     north = -math.sin(gs_lat) * math.cos(gs_lon) * dx - math.sin(gs_lat) * math.sin(gs_lon) * dy + math.cos(gs_lat) * dz
     up = math.cos(gs_lat) * math.cos(gs_lon) * dx + math.cos(gs_lat) * math.sin(gs_lon) * dy + math.sin(gs_lat) * dz
 
-    horiz_km = math.hypot(east, north)
-    elev_deg = math.degrees(math.atan2(up, horiz_km))
+    elev_deg = math.degrees(math.atan2(up, math.hypot(east, north)))
     az_deg = math.degrees(math.atan2(east, north)) % 360.0
     in_aos = elev_deg >= MIN_ELEV_DEG
 
     return lat_deg, lon_deg, slant_km, elev_deg, az_deg, in_aos, nodal_period_s
-
-
-def compute_sso_ephemeris(now_utc: pd.Timestamp):
-    return sso_state_at_epoch(now_utc.timestamp())
 
 
 def run_onboard_pipeline(flux_arr: np.ndarray, times_arr: np.ndarray, model, simulated_injection: bool, frame_seq: int):
@@ -337,7 +293,7 @@ def run_onboard_pipeline(flux_arr: np.ndarray, times_arr: np.ndarray, model, sim
 
     current_flux = float(flux_arr[-1])
     sample_utc = pd.to_datetime(times_arr[-1]).strftime("%Y-%m-%d %H:%M UTC")
-    f_class, alert_level, priority, sci_tag = classify_flux_level(current_flux)
+    f_class, alert_level, priority = classify_flux_level(current_flux)
     if pred == 1 and priority == "LOW":
         priority = "HIGH"
 
@@ -348,34 +304,19 @@ def run_onboard_pipeline(flux_arr: np.ndarray, times_arr: np.ndarray, model, sim
         "mission_id": "SOLARIA-3U",
         "frame_seq": frame_seq,
         "ground_station": "RSOC-ADELAIDE-LOT14",
-        "ground_station_coords": {"lat": GS_LAT_DEG, "lon": GS_LON_DEG, "elev_mask_deg": MIN_ELEV_DEG},
-        "sample_timestamp_utc": sample_utc,
-        "data_source_provenance": {
-            "reference_feed": "NOAA GOES-19 XRS (0.1-0.8 nm)",
-            "payload_mode": "SIMULATED_X4.2_INJECTION" if simulated_injection else "SIMULATED_ONBOARD_SENSOR_EMULATION"
-        },
-        "science_summary": {
-            "noaa_flare_class": f_class,
-            "peak_flux_w_m2": round(current_flux, 8),
-            "5min_flux_gradient_wm2_min": round(float(np.mean(d1)), 10),
-            "scientific_significance": sci_tag
-        },
-        "onboard_ai": {
-            "model": "RandomForest-50T-D5 (53.5 KB)",
-            "classification": ai_state,
-            "major_flare_flag": bool(pred == 1),
-            "confidence": round(conf / 100.0, 3),
-            "pipeline_latency_ms": inference_ms
-        },
-        "downlink_control": {
-            "priority": priority,
-            "raw_buffer_bytes": raw_buffer_bytes,
-            "compressed_packet_bytes": 0
-        }
+        "gs_coords": {"lat": GS_LAT_DEG, "lon": GS_LON_DEG, "elev_mask_deg": MIN_ELEV_DEG},
+        "sample_utc": sample_utc,
+        "mode": "SIMULATED_X4.2_INJECTION" if simulated_injection else "GOES-19_REF_SIM_PAYLOAD",
+        "flare_class": f_class,
+        "flux_w_m2": round(current_flux, 8),
+        "slope_wm2_min": round(float(np.mean(d1)), 10),
+        "ai": {"class": ai_state, "conf": round(conf / 100.0, 3), "ms": inference_ms},
+        "priority": priority,
+        "raw_bytes": raw_buffer_bytes,
+        "pkt_bytes": 0
     }
-
-    packet["downlink_control"]["compressed_packet_bytes"] = len(json.dumps(packet).encode("utf-8"))
-    compressed_bytes = packet["downlink_control"]["compressed_packet_bytes"]
+    packet["pkt_bytes"] = len(json.dumps(packet).encode("utf-8"))
+    compressed_bytes = packet["pkt_bytes"]
     reduction_pct = (1.0 - (compressed_bytes / raw_buffer_bytes)) * 100.0
 
     return {
@@ -385,7 +326,6 @@ def run_onboard_pipeline(flux_arr: np.ndarray, times_arr: np.ndarray, model, sim
         "f_class": f_class,
         "alert_level": alert_level,
         "priority": priority,
-        "sci_tag": sci_tag,
         "pred": pred,
         "ai_state": ai_state,
         "conf": conf,
@@ -393,7 +333,6 @@ def run_onboard_pipeline(flux_arr: np.ndarray, times_arr: np.ndarray, model, sim
         "raw_bytes": raw_buffer_bytes,
         "compressed_bytes": compressed_bytes,
         "reduction_pct": reduction_pct,
-        "packet": packet
     }
 
 
@@ -407,7 +346,7 @@ def build_seed_timeline(df: pd.DataFrame, model) -> list[dict]:
     for i in range(5, len(flux_arr), 5):
         val = float(flux_arr[i])
         ts = pd.to_datetime(time_arr[i]).strftime("%Y-%m-%d %H:%M UTC")
-        f_cls, _, prio, _ = classify_flux_level(val)
+        f_cls, _, prio = classify_flux_level(val)
         band = f_cls[0]
 
         w = flux_arr[i - 4 : i + 1]
@@ -423,48 +362,48 @@ def build_seed_timeline(df: pd.DataFrame, model) -> list[dict]:
         if prev_band is None:
             events.append({
                 "Timestamp (UTC)": ts,
-                "Event": "GROUND LINK LOCK",
+                "Event": "STREAM INIT",
                 "Class": f_cls,
                 "AI Output": ai_label,
                 "Priority": prio,
-                "Log Message": f"RSOC Lot 14 ingesting NOAA GOES-19 reference stream ({val:.2e} W/m²)"
+                "Log Message": f"Ingesting NOAA GOES-19 reference flux ({val:.2e} W/m²)"
             })
         else:
             if band != prev_band:
                 events.append({
                     "Timestamp (UTC)": ts,
-                    "Event": "SOLAR REGIME SHIFT",
+                    "Event": "REGIME SHIFT",
                     "Class": f_cls,
                     "AI Output": ai_label,
                     "Priority": prio,
-                    "Log Message": f"X-ray flux transitioned {prev_band}-class -> {f_cls} ({val:.2e} W/m²)"
+                    "Log Message": f"Flux transitioned {prev_band}-class -> {f_cls} ({val:.2e} W/m²)"
                 })
             if ai_label != prev_ai:
                 events.append({
                     "Timestamp (UTC)": ts,
-                    "Event": "AI / QUEUE UPDATE",
+                    "Event": "AI / QUEUE",
                     "Class": f_cls,
                     "AI Output": ai_label,
                     "Priority": prio,
-                    "Log Message": f"Classifier state {ai_label}; downlink queue set to {prio}"
+                    "Log Message": f"Classifier {ai_label}; queue priority {prio}"
                 })
 
         prev_band = band
         prev_ai = ai_label
 
-    return events[-8:]
+    return events[-6:]
 
 
 ai_model = load_trained_ai()
 
-# Header + Real-Time 1 Hz Browser UTC & Adelaide Local Clock + Controls
+# Header + 1 Hz UTC/Adelaide Clock + Controls
 col_title, col_clock, col_demo = st.columns([3.0, 2.0, 1.0])
 with col_title:
     st.markdown(
         "<div style='font-family:monospace; font-size:1.12rem; font-weight:700; color:#eceff4; letter-spacing:0.03em;'>"
-        "SOLARIA-3U // RSOC GROUND CONTROL &amp; FLIGHT TELEMETRY</div>"
+        "SOLARIA-3U // RSOC GROUND CONTROL</div>"
         "<div style='font-family:monospace; font-size:0.74rem; color:#7c828e; margin-top:2px;'>"
-        "550 km J2 SSO (97.6°) | RSOC LOT 14 (-34.9203°S, 138.6086°E, 7° MASK) | STORE &amp; FORWARD DOWNLINK"
+        "550 km J2 SSO (97.6°) &bull; RSOC Adelaide (-34.9203°S, 138.6086°E, 7° mask)"
         "</div>",
         unsafe_allow_html=True
     )
@@ -478,12 +417,12 @@ with col_clock:
             color:#d8dce3; font-size:12px; font-variant-numeric:tabular-nums;
         ">
             <div>
-                <div style="color:#7c828e; font-size:9px; letter-spacing:0.04em;">MISSION UTC / ADELAIDE LOCAL</div>
+                <div style="color:#7c828e; font-size:9px; letter-spacing:0.04em;">UTC / ADELAIDE</div>
                 <div id="utc_clock" style="font-weight:700; color:#eceff4; font-size:12px; margin-top:1px;">--:--:-- UTC</div>
                 <div id="adl_clock" style="font-weight:600; color:#9bb0c1; font-size:11px; margin-top:1px;">--:--:-- ACDT</div>
             </div>
             <div style="text-align:right;">
-                <div style="color:#7c828e; font-size:9px; letter-spacing:0.04em;">NEXT POLL</div>
+                <div style="color:#7c828e; font-size:9px; letter-spacing:0.04em;">POLL</div>
                 <div id="poll_cd" style="font-weight:700; color:#7fb08a; font-size:13px; margin-top:2px;">60s</div>
             </div>
         </div>
@@ -497,13 +436,9 @@ with col_clock:
             });
             function tick() {
                 const now = new Date();
-                const utcIso = now.toISOString().replace('T', ' ').substring(0, 19) + ' UTC';
-                document.getElementById('utc_clock').textContent = utcIso;
-
+                document.getElementById('utc_clock').textContent = now.toISOString().replace('T', ' ').substring(0, 19) + ' UTC';
                 const parts = Object.fromEntries(adlFmt.formatToParts(now).map(p => [p.type, p.value]));
-                const adlStr = `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second} ${parts.timeZoneName}`;
-                document.getElementById('adl_clock').textContent = adlStr;
-
+                document.getElementById('adl_clock').textContent = `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second} ${parts.timeZoneName}`;
                 sec = sec <= 1 ? 60 : sec - 1;
                 document.getElementById('poll_cd').textContent = sec + 's';
             }
@@ -524,7 +459,7 @@ def render_mission_console():
     st.session_state.frame_seq += 1
 
     now_utc = pd.Timestamp.now(tz="UTC")
-    lat_deg, lon_deg, slant_km, elev_deg, az_deg, in_aos, period_s = compute_sso_ephemeris(now_utc)
+    lat_deg, lon_deg, slant_km, elev_deg, az_deg, in_aos, period_s = sso_state_at_epoch(now_utc.timestamp())
     link_active = in_aos or force_downlink
 
     base_df = get_noaa_reference_telemetry().copy()
@@ -558,7 +493,7 @@ def render_mission_console():
 
     if link_active and st.session_state.tx_buffer:
         rx_stamp = now_utc.strftime("%Y-%m-%d %H:%M:%S UTC")
-        elev_tag = f"{elev_deg:.1f}° (SIM PASS)" if (force_downlink and not in_aos) else f"{elev_deg:.1f}°"
+        elev_tag = f"{elev_deg:.1f}° (SIM)" if (force_downlink and not in_aos) else f"{elev_deg:.1f}°"
         flushed_bytes = 0
         flushed_count = len(st.session_state.tx_buffer)
         for item in st.session_state.tx_buffer:
@@ -566,26 +501,26 @@ def render_mission_console():
             st.session_state.rx_archive.append({
                 "RX Timestamp (UTC)": rx_stamp,
                 "Frame": f"#{item['seq']:04d}",
-                "Ground Station": "RSOC Adelaide Lot 14 (-34.9203°S, 138.6086°E)",
+                "Station": "RSOC Adelaide (-34.9203°S, 138.6086°E)",
                 "Elev": elev_tag,
                 "Class": item["f_class"],
                 "Priority": item["priority"],
-                "Size (B)": item["bytes"],
-                "Status": "DOWNLINKED / ACK"
+                "Bytes": item["bytes"],
+                "Status": "ACK"
             })
         st.session_state.tx_buffer = []
-        st.session_state.rx_archive = st.session_state.rx_archive[-12:]
+        st.session_state.rx_archive = st.session_state.rx_archive[-10:]
 
         if "event_log" in st.session_state:
             st.session_state.event_log.append({
                 "Timestamp (UTC)": rx_stamp,
-                "Event": "ADELAIDE PASS DOWNLINK",
+                "Event": "ADELAIDE DOWNLINK",
                 "Class": res["f_class"],
                 "AI Output": res["ai_state"],
                 "Priority": res["priority"],
-                "Log Message": f"Downlinked {flushed_count} buffered frame(s) ({flushed_bytes} B) to RSOC Lot 14 at EL {elev_tag}"
+                "Log Message": f"Downlinked {flushed_count} frame(s) ({flushed_bytes} B) at EL {elev_tag}"
             })
-            st.session_state.event_log = st.session_state.event_log[-10:]
+            st.session_state.event_log = st.session_state.event_log[-8:]
 
     if "packet_stream" not in st.session_state:
         st.session_state.packet_stream = []
@@ -602,7 +537,7 @@ def render_mission_console():
             "alert": is_alert,
             "downlinked": link_active
         })
-        st.session_state.packet_stream = st.session_state.packet_stream[-8:]
+        st.session_state.packet_stream = st.session_state.packet_stream[-6:]
 
     if "event_log" not in st.session_state:
         st.session_state.event_log = build_seed_timeline(base_df, ai_model)
@@ -612,13 +547,13 @@ def render_mission_console():
     if st.session_state.last_sample_ts != res["sample_utc"] and not inject_flare:
         st.session_state.event_log.append({
             "Timestamp (UTC)": res["sample_utc"],
-            "Event": "NOAA FRAME INGEST",
+            "Event": "FRAME INGEST",
             "Class": res["f_class"],
             "AI Output": res["ai_state"],
             "Priority": res["priority"],
-            "Log Message": f"Frame #{st.session_state.frame_seq:04d} ingested: {res['f_class']} ({res['current_flux']:.2e} W/m²)"
+            "Log Message": f"#{st.session_state.frame_seq:04d} {res['f_class']} ({res['current_flux']:.2e} W/m²)"
         })
-        st.session_state.event_log = st.session_state.event_log[-10:]
+        st.session_state.event_log = st.session_state.event_log[-8:]
         st.session_state.last_sample_ts = res["sample_utc"]
 
     current_sig = (res["f_class"][0], res["ai_state"], res["priority"], inject_flare)
@@ -627,71 +562,59 @@ def render_mission_console():
             if inject_flare:
                 st.session_state.event_log.append({
                     "Timestamp (UTC)": now_utc.strftime("%Y-%m-%d %H:%M:%S UTC"),
-                    "Event": "X4.2 FLARE INJECTION",
+                    "Event": "X4.2 INJECTION",
                     "Class": res["f_class"],
                     "AI Output": res["ai_state"],
                     "Priority": res["priority"],
-                    "Log Message": (
-                        f"Flux spike {res['current_flux']:.2e} W/m² -> RF {res['ai_state']} "
-                        f"({res['conf']:.1f}%) -> Packet {res['compressed_bytes']} B ({res['reduction_pct']:.1f}% saved) -> {res['priority']}"
-                    )
+                    "Log Message": f"Flux {res['current_flux']:.2e} W/m² -> {res['ai_state']} ({res['conf']:.1f}%) -> {res['priority']}"
                 })
             else:
                 st.session_state.event_log.append({
                     "Timestamp (UTC)": now_utc.strftime("%Y-%m-%d %H:%M:%S UTC"),
-                    "Event": "NOMINAL RECOVERY",
+                    "Event": "RECOVERY",
                     "Class": res["f_class"],
                     "AI Output": res["ai_state"],
                     "Priority": res["priority"],
-                    "Log Message": f"Reverted to NOAA GOES-19 baseline {res['f_class']} ({res['current_flux']:.2e} W/m²)"
+                    "Log Message": f"Baseline {res['f_class']} ({res['current_flux']:.2e} W/m²)"
                 })
-            st.session_state.event_log = st.session_state.event_log[-10:]
+            st.session_state.event_log = st.session_state.event_log[-8:]
         st.session_state.last_sig = current_sig
 
     buffered_count = len(st.session_state.tx_buffer)
     buffered_bytes = sum(x["bytes"] for x in st.session_state.tx_buffer)
 
-    # 01 // Ground Segment & Orbital Pass Geometry
-    st.markdown('<div class="ops-section-hdr">01 // Ground Segment, RF Link &amp; J2 SSO Ephemeris</div>', unsafe_allow_html=True)
-    if link_active:
-        rx_label = f"DOWNLINKING -> RSOC ADL (EL {elev_deg:.1f}°)"
-        rx_cls = "st-nom"
-    else:
-        rx_label = f"BUFFERED ONBOARD ({buffered_count} PKT / {buffered_bytes} B)"
-        rx_cls = "st-warn" if is_alert else "cell-v"
-
+    # 01 // Adelaide Pass & Downlink Queue
+    st.markdown('<div class="ops-section-hdr">01 // Adelaide Pass &amp; Downlink Queue</div>', unsafe_allow_html=True)
     pass_label = (
-        f"AOS ACTIVE (EL {elev_deg:+.1f}°, {slant_km:,.0f} km)"
-        if in_aos else f"LOS / EL {elev_deg:+.1f}° ({slant_km:,.0f} km)"
+        f"AOS // EL {elev_deg:+.1f}° ({slant_km:,.0f} km)"
+        if in_aos else f"LOS // EL {elev_deg:+.1f}° ({slant_km:,.0f} km)"
     )
-    pass_cls = "st-nom" if in_aos else "cell-v"
+    pass_cls = "st-nom" if link_active else "cell-v"
+    queue_label = (
+        f"TX -> RSOC ADELAIDE (EL {elev_deg:.1f}°)"
+        if link_active else f"QUEUED ({buffered_count} PKT / {buffered_bytes} B)"
+    )
+    queue_cls = "st-nom" if link_active else ("st-warn" if is_alert else "cell-v")
 
     st.markdown(f"""
-        <div class="strip-4">
+        <div class="strip-3">
             <div class="cell">
-                <div class="cell-k">Adelaide Ground Link</div>
-                <div class="cell-v {pass_cls}">{"AOS LOCK (S-BAND)" if link_active else "STORE &amp; FORWARD"}</div>
-            </div>
-            <div class="cell">
-                <div class="cell-k">RSOC Lot 14 (-34.92°S, 138.61°E)</div>
+                <div class="cell-k">Adelaide (-34.92°S, 138.61°E)</div>
                 <div class="cell-v {pass_cls}">{pass_label}</div>
             </div>
             <div class="cell">
-                <div class="cell-k">Downlink Queue</div>
-                <div class="cell-v {rx_cls}">{rx_label}</div>
+                <div class="cell-k">Store &amp; Forward</div>
+                <div class="cell-v {queue_cls}">{queue_label}</div>
             </div>
             <div class="cell">
-                <div class="cell-k">Latest NOAA Sample</div>
+                <div class="cell-k">NOAA Sample</div>
                 <div class="cell-v">{res["sample_utc"]}</div>
             </div>
         </div>
     """, unsafe_allow_html=True)
 
-    # 02 // Spacecraft Bus Health [SIM]
-    st.markdown(
-        '<div class="ops-section-hdr">02 // Spacecraft Bus Telemetry [Simulated Hardware State]</div>',
-        unsafe_allow_html=True
-    )
+    # 02 // Spacecraft Bus [SIM]
+    st.markdown('<div class="ops-section-hdr">02 // Bus Telemetry [Simulated]</div>', unsafe_allow_html=True)
     if inject_flare:
         v_bat, soc, p_sol, t_obc, t_pay, cpu, stor = (
             "7.94 V", "89%", "11.4 W", "31.2 °C", "23.4 °C", "68% (AI+TX)", "1.83 / 2.00 GB"
@@ -705,78 +628,29 @@ def render_mission_console():
 
     st.markdown(f"""
         <div class="strip-7">
-            <div class="cell">
-                <div class="cell-k">Batt Voltage [SIM]</div>
-                <div class="cell-v {v_cls}">{v_bat}</div>
-            </div>
-            <div class="cell">
-                <div class="cell-k">Batt SoC [SIM]</div>
-                <div class="cell-v st-nom">{soc}</div>
-            </div>
-            <div class="cell">
-                <div class="cell-k">Solar Gen [SIM]</div>
-                <div class="cell-v">{p_sol}</div>
-            </div>
-            <div class="cell">
-                <div class="cell-k">OBC Temp [SIM]</div>
-                <div class="cell-v">{t_obc}</div>
-            </div>
-            <div class="cell">
-                <div class="cell-k">Payload Temp [SIM]</div>
-                <div class="cell-v">{t_pay}</div>
-            </div>
-            <div class="cell">
-                <div class="cell-k">CPU Load [SIM]</div>
-                <div class="cell-v {cpu_cls}">{cpu}</div>
-            </div>
-            <div class="cell">
-                <div class="cell-k">Storage [SIM]</div>
-                <div class="cell-v">{stor}</div>
-            </div>
+            <div class="cell"><div class="cell-k">Batt V</div><div class="cell-v {v_cls}">{v_bat}</div></div>
+            <div class="cell"><div class="cell-k">Batt SoC</div><div class="cell-v st-nom">{soc}</div></div>
+            <div class="cell"><div class="cell-k">Solar</div><div class="cell-v">{p_sol}</div></div>
+            <div class="cell"><div class="cell-k">OBC Temp</div><div class="cell-v">{t_obc}</div></div>
+            <div class="cell"><div class="cell-k">Payload Temp</div><div class="cell-v">{t_pay}</div></div>
+            <div class="cell"><div class="cell-k">CPU</div><div class="cell-v {cpu_cls}">{cpu}</div></div>
+            <div class="cell"><div class="cell-k">Storage</div><div class="cell-v">{stor}</div></div>
         </div>
     """, unsafe_allow_html=True)
 
-    # Status Line
-    bar_cls = "ops-bar ops-bar-alert" if is_alert else "ops-bar"
-    status_txt = (
-        f"ALERT // {res['f_class']} EVENT — {'DOWNLINKING TO RSOC ADELAIDE' if link_active else f'QUEUED ONBOARD ({buffered_count} PKT)'}"
-        if is_alert else (
-            "NOMINAL // DOWNLINKING TO RSOC ADELAIDE LOT 14"
-            if link_active else f"NOMINAL // J2 SSO PROPAGATION ({buffered_count} PKT BUFFERED FOR NEXT ADELAIDE PASS)"
-        )
-    )
-    prov_txt = (
-        "INPUT: SIMULATED X4.2 INJECTION"
-        if inject_flare else "INPUT: NOAA GOES-19 EXT REF -> SIM PAYLOAD"
-    )
-    st.markdown(f"""
-        <div class="{bar_cls}">
-            <span>{status_txt}</span>
-            <span>{prov_txt}</span>
-        </div>
-    """, unsafe_allow_html=True)
-
-    # 03 // Payload & AI KPIs
+    # 03 // Core Payload & AI KPIs
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Solar X-Ray Class", res["f_class"], f"{res['current_flux']:.2e} W/m²", delta_color="off")
-    m2.metric("Onboard AI Output", res["ai_state"], f"{res['conf']:.1f}% conf | {res['inference_ms']} ms", delta_color="off")
-    m3.metric("Downlink Priority", res["priority"], res["alert_level"], delta_color="off")
-    m4.metric(
-        "Bandwidth Reduction",
-        f"{res['reduction_pct']:.1f}%",
-        f"{res['compressed_bytes']} B pkt / {res['raw_bytes']:,} B raw",
-        delta_color="off"
-    )
+    m1.metric("X-Ray Class", res["f_class"], f"{res['current_flux']:.2e} W/m²", delta_color="off")
+    m2.metric("Onboard AI", res["ai_state"], f"{res['conf']:.1f}% | {res['inference_ms']} ms", delta_color="off")
+    m3.metric("Priority", res["priority"], res["alert_level"], delta_color="off")
+    m4.metric("Compression", f"{res['reduction_pct']:.1f}%", f"{res['compressed_bytes']} B / {res['raw_bytes']:,} B", delta_color="off")
 
-    # 04 // Time-Series Trace & Clean Decoded Downlink Frame Inspector
+    # 04 // Flux Trace & Compact Frame Inspector
     col_chart, col_json = st.columns([2, 1])
 
     with col_chart:
-        st.markdown('<div class="ops-section-hdr">03 // X-Ray Flux Trace (0.1–0.8 nm, 6h Window)</div>', unsafe_allow_html=True)
-        plot_df = pd.DataFrame({
-            "UTC": pd.to_datetime(times),
-            "Flux": flux
-        })
+        st.markdown('<div class="ops-section-hdr">03 // X-Ray Flux Trace (0.1–0.8 nm, 6h)</div>', unsafe_allow_html=True)
+        plot_df = pd.DataFrame({"UTC": pd.to_datetime(times), "Flux": flux})
         thresholds = pd.DataFrame([
             {"Level": "X-CLASS (1e-4)", "Value": 1e-4, "Color": "#8c4646"},
             {"Level": "M-CLASS (1e-5)", "Value": 1e-5, "Color": "#8a6d3b"},
@@ -787,75 +661,34 @@ def render_mission_console():
             color="#d96b6b" if inject_flare else "#9bb0c1",
             strokeWidth=1.8
         ).encode(
-            x=alt.X(
-                "UTC:T",
-                title="UTC",
-                axis=alt.Axis(gridColor="#1b1e24", domainColor="#2c303a", labelColor="#7c828e", titleColor="#7c828e")
-            ),
-            y=alt.Y(
-                "Flux:Q",
-                scale=alt.Scale(type="log", domain=[1e-8, 1e-3]),
-                axis=alt.Axis(
-                    format=".0e",
-                    title="Flux (W/m²)",
-                    gridColor="#1b1e24",
-                    domainColor="#2c303a",
-                    labelColor="#7c828e",
-                    titleColor="#7c828e"
-                )
-            ),
+            x=alt.X("UTC:T", title="UTC", axis=alt.Axis(gridColor="#1b1e24", domainColor="#2c303a", labelColor="#7c828e", titleColor="#7c828e")),
+            y=alt.Y("Flux:Q", scale=alt.Scale(type="log", domain=[1e-8, 1e-3]), axis=alt.Axis(format=".0e", title="Flux (W/m²)", gridColor="#1b1e24", domainColor="#2c303a", labelColor="#7c828e", titleColor="#7c828e")),
             tooltip=[alt.Tooltip("UTC:T", format="%H:%M UTC"), alt.Tooltip("Flux:Q", format=".2e")]
         )
-
-        rules = alt.Chart(thresholds).mark_rule(strokeDash=[3, 3], strokeWidth=1.0).encode(
-            y="Value:Q",
-            color=alt.Color("Color:N", scale=None)
-        )
-
-        labels = alt.Chart(thresholds).mark_text(
-            align="left", dx=4, dy=-5, fontSize=10, font="monospace"
-        ).encode(
-            x=alt.value(0),
-            y="Value:Q",
-            text="Level:N",
-            color=alt.Color("Color:N", scale=None)
-        )
-
+        rules = alt.Chart(thresholds).mark_rule(strokeDash=[3, 3], strokeWidth=1.0).encode(y="Value:Q", color=alt.Color("Color:N", scale=None))
+        labels = alt.Chart(thresholds).mark_text(align="left", dx=4, dy=-5, fontSize=10, font="monospace").encode(x=alt.value(0), y="Value:Q", text="Level:N", color=alt.Color("Color:N", scale=None))
         layers = flux_line + rules + labels
 
         if inject_flare:
-            peak_pt = pd.DataFrame([{
-                "UTC": pd.to_datetime(times[-1]),
-                "Flux": res["current_flux"],
-                "Tag": f"SIM {res['f_class']} PEAK"
-            }])
-            marker = alt.Chart(peak_pt).mark_point(
-                size=75, filled=True, color="#d96b6b", stroke="#eceff4", strokeWidth=1.2
-            ).encode(x="UTC:T", y="Flux:Q")
-            marker_text = alt.Chart(peak_pt).mark_text(
-                align="right", dx=-8, dy=-8, fontSize=10, font="monospace", fontWeight="bold", color="#e5a3a3"
-            ).encode(x="UTC:T", y="Flux:Q", text="Tag:N")
-            layers = layers + marker + marker_text
+            peak_pt = pd.DataFrame([{"UTC": pd.to_datetime(times[-1]), "Flux": res["current_flux"], "Tag": f"SIM {res['f_class']}"}])
+            layers = layers + alt.Chart(peak_pt).mark_point(size=75, filled=True, color="#d96b6b", stroke="#eceff4", strokeWidth=1.2).encode(x="UTC:T", y="Flux:Q")
+            layers = layers + alt.Chart(peak_pt).mark_text(align="right", dx=-8, dy=-8, fontSize=10, font="monospace", fontWeight="bold", color="#e5a3a3").encode(x="UTC:T", y="Flux:Q", text="Tag:N")
 
-        st.altair_chart(
-            layers.properties(height=330).configure_view(stroke="#252830", fill="#111317"),
-            use_container_width=True
-        )
+        st.altair_chart(layers.properties(height=330).configure_view(stroke="#252830", fill="#111317"), use_container_width=True)
 
     with col_json:
-        st.markdown('<div class="ops-section-hdr">04 // Decoded Downlink Telemetry Frame</div>', unsafe_allow_html=True)
+        st.markdown('<div class="ops-section-hdr">04 // Downlink Frame</div>', unsafe_allow_html=True)
         prio_cls = "st-crit" if is_alert else "st-nom"
-        mode_short = "SIMULATED X4.2 INJECTION" if inject_flare else "SIM PAYLOAD (GOES-19 REF)"
-        tx_state_str = "TX -> RSOC ADELAIDE" if link_active else f"QUEUED ({buffered_count} PKT)"
+        tx_state_str = "TX -> ADL" if link_active else f"BUF ({buffered_count})"
 
         feed_lines = []
         for item in reversed(st.session_state.packet_stream):
             c_cls = "st-crit" if item["alert"] else "st-nom"
-            dl_tag = "RX-ADL" if item["downlinked"] else "BUF"
+            dl_tag = "RX" if item["downlinked"] else "BUF"
             feed_lines.append(
                 f'<div class="pkt-feed-line">'
                 f'<span>#{item["seq"]:04d} &bull; {item["rx_utc"]} [{dl_tag}]</span>'
-                f'<span class="{c_cls}">{item["f_class"]} &bull; {item["priority"]} &bull; {item["bytes"]} B</span>'
+                f'<span class="{c_cls}">{item["f_class"]} &bull; {item["bytes"]} B</span>'
                 f'</div>'
             )
 
@@ -863,31 +696,21 @@ def render_mission_console():
             <div class="pkt-box">
                 <div>
                     <div class="pkt-top-bar">
-                        <span style="color:#eceff4; font-weight:700;">FRAME #{st.session_state.frame_seq:04d} ({tx_state_str})</span>
-                        <span class="{prio_cls}" style="font-weight:700;">PRIORITY: {res["priority"]}</span>
+                        <span style="color:#eceff4; font-weight:700;">#{st.session_state.frame_seq:04d} ({tx_state_str})</span>
+                        <span class="{prio_cls}" style="font-weight:700;">{res["priority"]}</span>
                     </div>
-                    <div class="pkt-group-title">Routing &amp; Provenance</div>
-                    <div class="pkt-row"><span class="pkt-k">Target Station</span><span class="pkt-v">RSOC-ADELAIDE-LOT14</span></div>
-                    <div class="pkt-row"><span class="pkt-k">Sample Epoch</span><span class="pkt-v">{res["sample_utc"]}</span></div>
-                    <div class="pkt-row"><span class="pkt-k">Input Mode</span><span class="pkt-v">{mode_short}</span></div>
-                    <div class="pkt-group-title">Payload &amp; Edge AI</div>
-                    <div class="pkt-row"><span class="pkt-k">Flare Class / Flux</span><span class="pkt-v {prio_cls}">{res["f_class"]} ({res["current_flux"]:.2e} W/m²)</span></div>
-                    <div class="pkt-row"><span class="pkt-k">5-Min Flux Slope</span><span class="pkt-v">{res["flux_grad"]:+.2e} W/m²/m</span></div>
-                    <div class="pkt-row"><span class="pkt-k">Significance</span><span class="pkt-v">{res["sci_tag"]}</span></div>
-                    <div class="pkt-row"><span class="pkt-k">AI Output / Latency</span><span class="pkt-v">{res["ai_state"]} ({res["conf"]:.1f}% | {res["inference_ms"]} ms)</span></div>
-                    <div class="pkt-row"><span class="pkt-k">Packet Footprint</span><span class="pkt-v">{res["compressed_bytes"]} B (from {res["raw_bytes"]:,} B)</span></div>
+                    <div class="pkt-row"><span class="pkt-k">Sample</span><span class="pkt-v">{res["sample_utc"]}</span></div>
+                    <div class="pkt-row"><span class="pkt-k">Flux</span><span class="pkt-v {prio_cls}">{res["f_class"]} ({res["current_flux"]:.2e})</span></div>
+                    <div class="pkt-row"><span class="pkt-k">5m Slope</span><span class="pkt-v">{res["flux_grad"]:+.2e}</span></div>
+                    <div class="pkt-row"><span class="pkt-k">AI</span><span class="pkt-v">{res["ai_state"]} ({res["conf"]:.1f}%)</span></div>
+                    <div class="pkt-row"><span class="pkt-k">Packet</span><span class="pkt-v">{res["compressed_bytes"]} B ({res["reduction_pct"]:.1f}% saved)</span></div>
                 </div>
-                <div class="pkt-feed">
-                    {"".join(feed_lines)}
-                </div>
+                <div class="pkt-feed">{"".join(feed_lines)}</div>
             </div>
         """, unsafe_allow_html=True)
 
-    # 05 // Left-Aligned 2:1 Ground-Track Map + Live 3D Globe View Side-by-Side (J2 SSO + Adelaide Elevation Mask)
-    st.markdown(
-        '<div class="ops-section-hdr">05 // Live J2 SSO Ground Track &amp; 3D Orbital View (550 km, 97.6°, RSOC Adelaide -34.9203°S, 138.6086°E)</div>',
-        unsafe_allow_html=True
-    )
+    # 05 // 2D Ground Track + 3D Globe
+    st.markdown('<div class="ops-section-hdr">05 // J2 SSO Ground Track &amp; 3D Globe</div>', unsafe_allow_html=True)
     alert_js = "true" if is_alert else "false"
     force_dl_js = "true" if force_downlink else "false"
     components.html(f"""
@@ -900,18 +723,12 @@ def render_mission_console():
                 font-size:11px; padding-bottom:6px; margin-bottom:8px;
                 border-bottom:1px solid #1e242e; font-variant-numeric:tabular-nums;
             ">
-                <span id="gtrack_subsat">SOLARIA-3U // SUB-SAT: --.-°, ---.-°</span>
-                <span id="gtrack_pass">RSOC ADELAIDE (-34.9203°S, 138.6086°E) // EL --.-°</span>
+                <span id="gtrack_subsat">SOLARIA-3U // --.-°, ---.-°</span>
+                <span id="gtrack_pass">RSOC ADL (-34.9203°S, 138.6086°E) // EL --.-°</span>
             </div>
             <div id="geo_split" style="display:flex; gap:12px; align-items:flex-start; width:100%;">
-                <div style="flex:0 0 auto;">
-                    <div style="font-size:10px; color:#7c828e; margin-bottom:4px;">2D GROUND TRACK (2:1 EQUIRECTANGULAR, 7° EL MASK)</div>
-                    <canvas id="map_canvas" style="display:block; border:1px solid #1d242e;"></canvas>
-                </div>
-                <div style="flex:1 1 0; min-width:220px;">
-                    <div style="font-size:10px; color:#7c828e; margin-bottom:4px;">3D ORBITAL GLOBE VIEW (SOLARIA-3U)</div>
-                    <canvas id="globe_canvas" style="display:block; width:100%; border:1px solid #1d242e;"></canvas>
-                </div>
+                <div style="flex:0 0 auto;"><canvas id="map_canvas" style="display:block; border:1px solid #1d242e;"></canvas></div>
+                <div style="flex:1 1 0; min-width:220px;"><canvas id="globe_canvas" style="display:block; width:100%; border:1px solid #1d242e;"></canvas></div>
             </div>
         </div>
 
@@ -925,7 +742,6 @@ def render_mission_console():
             const passEl = document.getElementById('gtrack_pass');
 
             const R_EARTH = {R_EARTH_KM};
-            const ALT = {ALT_KM};
             const SMA = {SMA_KM};
             const INC = {INC_DEG} * Math.PI / 180;
             const MU = {MU_KM3_S2};
@@ -957,7 +773,6 @@ def render_mission_console():
             ];
 
             let worldRings = FALLBACK_RINGS;
-
             if (typeof topojson !== 'undefined') {{
                 fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json')
                     .then(r => r.ok ? r.json() : Promise.reject())
@@ -967,58 +782,42 @@ def render_mission_console():
                         for (const feat of geo.features) {{
                             const g = feat.geometry;
                             if (!g) continue;
-                            if (g.type === 'Polygon') {{
-                                for (const ring of g.coordinates) rings.push(ring);
-                            }} else if (g.type === 'MultiPolygon') {{
-                                for (const poly of g.coordinates) {{
-                                    for (const ring of poly) rings.push(ring);
-                                }}
-                            }}
+                            if (g.type === 'Polygon') for (const ring of g.coordinates) rings.push(ring);
+                            else if (g.type === 'MultiPolygon') for (const poly of g.coordinates) for (const ring of poly) rings.push(ring);
                         }}
                         if (rings.length > 20) worldRings = rings;
                     }})
                     .catch(() => {{}});
             }}
 
-            let mapW = 780;
-            let mapH = 390;
-            let globeW = 360;
-            let globeH = 390;
+            let mapW = 780, mapH = 390, globeW = 360, globeH = 390;
 
             function resize() {{
                 const wrap = document.getElementById('geo_bar');
                 const availW = Math.max(360, (wrap ? wrap.clientWidth - 22 : 1200));
                 const isStacked = availW < 780;
-                const split = document.getElementById('geo_split');
-                split.style.flexDirection = isStacked ? 'column' : 'row';
+                document.getElementById('geo_split').style.flexDirection = isStacked ? 'column' : 'row';
 
                 if (isStacked) {{
                     const maxH = 380;
                     if (availW >= maxH * 2) {{ mapH = maxH; mapW = maxH * 2; }}
                     else {{ mapW = availW; mapH = Math.floor(availW / 2); }}
-                    globeW = availW;
-                    globeH = 340;
+                    globeW = availW; globeH = 340;
                 }} else {{
                     const maxH = 390;
-                    const desiredMapW = Math.min(maxH * 2, Math.floor(availW * 0.64));
-                    mapW = desiredMapW;
+                    mapW = Math.min(maxH * 2, Math.floor(availW * 0.64));
                     mapH = Math.floor(mapW / 2);
                     globeW = Math.max(240, availW - mapW - 14);
                     globeH = mapH;
                 }}
 
-                mapCanvas.style.width = mapW + 'px';
-                mapCanvas.style.height = mapH + 'px';
-                globeCanvas.style.width = globeW + 'px';
-                globeCanvas.style.height = globeH + 'px';
+                mapCanvas.style.width = mapW + 'px'; mapCanvas.style.height = mapH + 'px';
+                globeCanvas.style.width = globeW + 'px'; globeCanvas.style.height = globeH + 'px';
 
                 const dpr = window.devicePixelRatio || 1;
-                mapCanvas.width = Math.floor(mapW * dpr);
-                mapCanvas.height = Math.floor(mapH * dpr);
+                mapCanvas.width = Math.floor(mapW * dpr); mapCanvas.height = Math.floor(mapH * dpr);
                 mapCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-                globeCanvas.width = Math.floor(globeW * dpr);
-                globeCanvas.height = Math.floor(globeH * dpr);
+                globeCanvas.width = Math.floor(globeW * dpr); globeCanvas.height = Math.floor(globeH * dpr);
                 globeCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
             }}
             resize();
@@ -1062,49 +861,28 @@ def render_mission_console():
                 const up = Math.cos(gsLat) * Math.cos(gsLon) * dx + Math.cos(gsLat) * Math.sin(gsLon) * dy + Math.sin(gsLat) * dz;
 
                 const elevDeg = Math.atan2(up, Math.hypot(east, north)) * 180 / Math.PI;
-                const azDeg = ((Math.atan2(east, north) * 180 / Math.PI) % 360 + 360) % 360;
-                return {{ lat: lat, lon: lon, slantKm: slantKm, elevDeg: elevDeg, azDeg: azDeg, inAos: elevDeg >= MIN_EL }};
+                return {{ lat: lat, lon: lon, slantKm: slantKm, elevDeg: elevDeg, inAos: elevDeg >= MIN_EL }};
             }}
 
-            function draw2DTrack(startDt, endDt, stepSec, color, width, drawTicks, nowSec) {{
+            function draw2DTrack(startDt, endDt, stepSec, color, width, nowSec) {{
                 mapCtx.strokeStyle = color;
                 mapCtx.lineWidth = width;
                 let prev = null;
-                let idx = 0;
                 for (let dt = startDt; dt <= endDt; dt += stepSec) {{
                     const p = satStateAt(nowSec + dt);
                     const x = lonToX(p.lon);
                     const y = latToY(p.lat);
                     if (prev && Math.abs(x - prev.x) < mapW * 0.45) {{
-                        mapCtx.beginPath();
-                        mapCtx.moveTo(prev.x, prev.y);
-                        mapCtx.lineTo(x, y);
-                        mapCtx.stroke();
-
-                        if (drawTicks && (idx % 6 === 0)) {{
-                            const dx = x - prev.x;
-                            const dy = y - prev.y;
-                            const len = Math.hypot(dx, dy) || 1;
-                            const nx = (-dy / len) * 3.2;
-                            const ny = (dx / len) * 3.2;
-                            mapCtx.beginPath();
-                            mapCtx.moveTo(x - nx, y - ny);
-                            mapCtx.lineTo(x + nx, y + ny);
-                            mapCtx.stroke();
-                        }}
+                        mapCtx.beginPath(); mapCtx.moveTo(prev.x, prev.y); mapCtx.lineTo(x, y); mapCtx.stroke();
                     }}
                     prev = {{ x: x, y: y }};
-                    idx++;
                 }}
             }}
 
             function project3D(latDeg, lonDeg, centerLatDeg, centerLonDeg, cx, cy, r, altScale) {{
-                const lat = latDeg * Math.PI / 180;
-                const lon = lonDeg * Math.PI / 180;
-                const lat0 = centerLatDeg * Math.PI / 180;
-                const lon0 = centerLonDeg * Math.PI / 180;
+                const lat = latDeg * Math.PI / 180, lon = lonDeg * Math.PI / 180;
+                const lat0 = centerLatDeg * Math.PI / 180, lon0 = centerLonDeg * Math.PI / 180;
                 const dLon = lon - lon0;
-
                 const cosC = Math.sin(lat0) * Math.sin(lat) + Math.cos(lat0) * Math.cos(lat) * Math.cos(dLon);
                 const x = r * altScale * Math.cos(lat) * Math.sin(dLon);
                 const y = -r * altScale * (Math.cos(lat0) * Math.sin(lat) - Math.sin(lat0) * Math.cos(lat) * Math.cos(dLon));
@@ -1116,54 +894,14 @@ def render_mission_console():
                 globeCtx.fillStyle = '#0c1118';
                 globeCtx.fillRect(0, 0, globeW, globeH);
 
-                const cx = globeW * 0.5;
-                const cy = globeH * 0.52;
+                const cx = globeW * 0.5, cy = globeH * 0.52;
                 const r = Math.max(52, Math.min(globeW, globeH) * 0.36);
 
-                const orbR = r * (SMA / R_EARTH);
-                globeCtx.save();
-                globeCtx.strokeStyle = 'rgba(130, 175, 205, 0.22)';
-                globeCtx.setLineDash([3, 4]);
-                globeCtx.lineWidth = 1.0;
-                globeCtx.beginPath();
-                globeCtx.ellipse(cx, cy, orbR, orbR * 0.36, -0.32, 0, Math.PI * 2);
-                globeCtx.stroke();
-                globeCtx.restore();
-
                 const grad = globeCtx.createRadialGradient(cx - r * 0.32, cy - r * 0.32, r * 0.08, cx, cy, r);
-                grad.addColorStop(0, '#1b2b3d');
-                grad.addColorStop(0.75, '#0f1926');
-                grad.addColorStop(1, '#080d14');
+                grad.addColorStop(0, '#1b2b3d'); grad.addColorStop(0.75, '#0f1926'); grad.addColorStop(1, '#080d14');
                 globeCtx.fillStyle = grad;
-                globeCtx.beginPath();
-                globeCtx.arc(cx, cy, r, 0, Math.PI * 2);
-                globeCtx.fill();
-                globeCtx.strokeStyle = 'rgba(145, 175, 200, 0.42)';
-                globeCtx.lineWidth = 1.2;
-                globeCtx.stroke();
-
-                globeCtx.strokeStyle = 'rgba(130, 155, 180, 0.14)';
-                globeCtx.lineWidth = 0.75;
-                for (let lat = -60; lat <= 60; lat += 30) {{
-                    let prev = null;
-                    for (let lon = -180; lon <= 180; lon += 6) {{
-                        const pt = project3D(lat, lon, cur.lat, cur.lon, cx, cy, r, 1.0);
-                        if (pt.visible && prev && prev.visible && Math.hypot(pt.x - prev.x, pt.y - prev.y) < r * 0.5) {{
-                            globeCtx.beginPath(); globeCtx.moveTo(prev.x, prev.y); globeCtx.lineTo(pt.x, pt.y); globeCtx.stroke();
-                        }}
-                        prev = pt;
-                    }}
-                }}
-                for (let lon = -150; lon <= 180; lon += 30) {{
-                    let prev = null;
-                    for (let lat = -85; lat <= 85; lat += 6) {{
-                        const pt = project3D(lat, lon, cur.lat, cur.lon, cx, cy, r, 1.0);
-                        if (pt.visible && prev && prev.visible && Math.hypot(pt.x - prev.x, pt.y - prev.y) < r * 0.5) {{
-                            globeCtx.beginPath(); globeCtx.moveTo(prev.x, prev.y); globeCtx.lineTo(pt.x, pt.y); globeCtx.stroke();
-                        }}
-                        prev = pt;
-                    }}
-                }}
+                globeCtx.beginPath(); globeCtx.arc(cx, cy, r, 0, Math.PI * 2); globeCtx.fill();
+                globeCtx.strokeStyle = 'rgba(145, 175, 200, 0.42)'; globeCtx.lineWidth = 1.2; globeCtx.stroke();
 
                 for (const ring of worldRings) {{
                     let prev = null;
@@ -1172,17 +910,12 @@ def render_mission_console():
                         const [lon, lat] = ring[i];
                         const pt = project3D(lat, lon, cur.lat, cur.lon, cx, cy, r, 1.0);
                         if (pt.visible) {{
-                            if (!prev || !prev.visible || Math.hypot(pt.x - prev.x, pt.y - prev.y) > r * 0.45) {{
-                                globeCtx.moveTo(pt.x, pt.y);
-                            }} else {{
-                                globeCtx.lineTo(pt.x, pt.y);
-                            }}
+                            if (!prev || !prev.visible || Math.hypot(pt.x - prev.x, pt.y - prev.y) > r * 0.45) globeCtx.moveTo(pt.x, pt.y);
+                            else globeCtx.lineTo(pt.x, pt.y);
                         }}
                         prev = pt;
                     }}
-                    globeCtx.strokeStyle = 'rgba(200, 222, 212, 0.78)';
-                    globeCtx.lineWidth = 1.1;
-                    globeCtx.stroke();
+                    globeCtx.strokeStyle = 'rgba(200, 222, 212, 0.78)'; globeCtx.lineWidth = 1.1; globeCtx.stroke();
                 }}
 
                 let prevArc = null;
@@ -1190,9 +923,7 @@ def render_mission_console():
                     const p = satStateAt(nowSec + dt);
                     const pt = project3D(p.lat, p.lon, cur.lat, cur.lon, cx, cy, r, 1.05);
                     if (prevArc && Math.hypot(pt.x - prevArc.x, pt.y - prevArc.y) < r * 0.6) {{
-                        globeCtx.strokeStyle = dt <= 0
-                            ? 'rgba(120, 205, 235, 0.78)'
-                            : (IS_ALERT ? 'rgba(225, 115, 115, 0.88)' : 'rgba(218, 205, 92, 0.85)');
+                        globeCtx.strokeStyle = dt <= 0 ? 'rgba(120, 205, 235, 0.78)' : (IS_ALERT ? 'rgba(225, 115, 115, 0.88)' : 'rgba(218, 205, 92, 0.85)');
                         globeCtx.lineWidth = 1.5;
                         globeCtx.beginPath(); globeCtx.moveTo(prevArc.x, prevArc.y); globeCtx.lineTo(pt.x, pt.y); globeCtx.stroke();
                     }}
@@ -1206,78 +937,39 @@ def render_mission_console():
                     globeCtx.moveTo(gsPt.x, gsPt.y - 4); globeCtx.lineTo(gsPt.x + 4, gsPt.y);
                     globeCtx.lineTo(gsPt.x, gsPt.y + 4); globeCtx.lineTo(gsPt.x - 4, gsPt.y);
                     globeCtx.closePath(); globeCtx.fill();
-                    globeCtx.font = '9px "JetBrains Mono", Consolas, monospace';
-                    globeCtx.fillText('RSOC ADL', gsPt.x + 6, gsPt.y + 3);
                 }}
 
                 const satPt = project3D(cur.lat, cur.lon, cur.lat, cur.lon, cx, cy, r, 1.06);
                 globeCtx.fillStyle = IS_ALERT ? '#d96b6b' : '#7fb08a';
-                globeCtx.beginPath();
-                globeCtx.arc(satPt.x, satPt.y, 5.5, 0, Math.PI * 2);
-                globeCtx.fill();
-                globeCtx.strokeStyle = '#ffffff';
-                globeCtx.lineWidth = 1.4;
-                globeCtx.stroke();
-
-                globeCtx.fillStyle = '#cfd4dc';
-                globeCtx.font = '10px "JetBrains Mono", Consolas, monospace';
-                globeCtx.fillText(`EL: ${{cur.elevDeg >= 0 ? '+' : ''}}${{cur.elevDeg.toFixed(1)}}° | RNG: ${{cur.slantKm.toFixed(0)}} km`, 8, globeH - 8);
+                globeCtx.beginPath(); globeCtx.arc(satPt.x, satPt.y, 5.5, 0, Math.PI * 2); globeCtx.fill();
+                globeCtx.strokeStyle = '#ffffff'; globeCtx.lineWidth = 1.4; globeCtx.stroke();
             }}
 
             function draw() {{
                 mapCtx.clearRect(0, 0, mapW, mapH);
-
                 try {{
                     mapCtx.fillStyle = '#0d1520';
                     mapCtx.fillRect(0, 0, mapW, mapH);
-
-                    mapCtx.font = '9px "JetBrains Mono", Consolas, monospace';
-                    for (let lon = -150; lon <= 150; lon += 30) {{
-                        const x = lonToX(lon);
-                        mapCtx.strokeStyle = lon === 0 ? 'rgba(165, 185, 210, 0.25)' : 'rgba(130, 152, 178, 0.14)';
-                        mapCtx.lineWidth = lon === 0 ? 1.0 : 0.8;
-                        mapCtx.beginPath(); mapCtx.moveTo(x, 0); mapCtx.lineTo(x, mapH); mapCtx.stroke();
-                        mapCtx.fillStyle = 'rgba(145, 162, 182, 0.55)';
-                        mapCtx.fillText((lon > 0 ? '+' : '') + lon + '°', x + 3, mapH - 5);
-                    }}
-                    for (let lat = -60; lat <= 60; lat += 30) {{
-                        const y = latToY(lat);
-                        mapCtx.strokeStyle = lat === 0 ? 'rgba(175, 195, 215, 0.32)' : 'rgba(130, 152, 178, 0.14)';
-                        mapCtx.lineWidth = lat === 0 ? 1.0 : 0.8;
-                        mapCtx.beginPath(); mapCtx.moveTo(0, y); mapCtx.lineTo(mapW, y); mapCtx.stroke();
-                        mapCtx.fillStyle = 'rgba(145, 162, 182, 0.55)';
-                        mapCtx.fillText((lat > 0 ? '+' : '') + lat + '°', 4, y - 3);
-                    }}
 
                     for (const ring of worldRings) {{
                         mapCtx.beginPath();
                         let prevPt = null;
                         for (let i = 0; i < ring.length; i++) {{
                             const [lon, lat] = ring[i];
-                            const x = lonToX(lon);
-                            const y = latToY(lat);
-                            if (!prevPt || Math.abs(x - prevPt.x) > mapW * 0.5) {{
-                                mapCtx.moveTo(x, y);
-                            }} else {{
-                                mapCtx.lineTo(x, y);
-                            }}
+                            const x = lonToX(lon), y = latToY(lat);
+                            if (!prevPt || Math.abs(x - prevPt.x) > mapW * 0.5) mapCtx.moveTo(x, y);
+                            else mapCtx.lineTo(x, y);
                             prevPt = {{ x: x, y: y }};
                         }}
-                        mapCtx.fillStyle = 'rgba(72, 98, 86, 0.48)';
-                        mapCtx.fill();
-                        mapCtx.strokeStyle = 'rgba(205, 224, 214, 0.82)';
-                        mapCtx.lineWidth = 1.1;
-                        mapCtx.lineJoin = 'round';
-                        mapCtx.stroke();
+                        mapCtx.fillStyle = 'rgba(72, 98, 86, 0.48)'; mapCtx.fill();
+                        mapCtx.strokeStyle = 'rgba(205, 224, 214, 0.82)'; mapCtx.lineWidth = 1.1; mapCtx.stroke();
                     }}
 
                     const nowSec = Date.now() / 1000;
-                    draw2DTrack(-PERIOD_S * 2.0, -PERIOD_S * 1.0, 45, 'rgba(90, 175, 215, 0.42)', 1.15, false, nowSec);
-                    draw2DTrack(-PERIOD_S * 1.0, 0, 30, 'rgba(120, 205, 235, 0.75)', 1.45, true, nowSec);
-                    draw2DTrack(0, PERIOD_S * 1.0, 30, IS_ALERT ? 'rgba(225, 115, 115, 0.90)' : 'rgba(218, 205, 92, 0.88)', 1.55, true, nowSec);
+                    draw2DTrack(-PERIOD_S * 1.0, 0, 30, 'rgba(120, 205, 235, 0.75)', 1.45, nowSec);
+                    draw2DTrack(0, PERIOD_S * 1.0, 30, IS_ALERT ? 'rgba(225, 115, 115, 0.90)' : 'rgba(218, 205, 92, 0.88)', 1.55, nowSec);
 
-                    const gsX = lonToX(GS_LON);
-                    const gsY = latToY(GS_LAT);
+                    const gsX = lonToX(GS_LON), gsY = latToY(GS_LAT);
                     const elRad = MIN_EL * Math.PI / 180;
                     const eta = Math.acos((R_EARTH / SMA) * Math.cos(elRad)) - elRad;
                     const maskGroundKm = R_EARTH * eta;
@@ -1291,9 +983,7 @@ def render_mission_console():
                     mapCtx.setLineDash([3, 3]);
                     mapCtx.strokeStyle = activePass ? '#7fb08a' : 'rgba(190, 208, 224, 0.55)';
                     mapCtx.lineWidth = 1.2;
-                    mapCtx.beginPath();
-                    mapCtx.ellipse(gsX, gsY, Math.max(10, rxPx), Math.max(8, ryPx), 0, 0, Math.PI * 2);
-                    mapCtx.stroke();
+                    mapCtx.beginPath(); mapCtx.ellipse(gsX, gsY, Math.max(10, rxPx), Math.max(8, ryPx), 0, 0, Math.PI * 2); mapCtx.stroke();
                     mapCtx.restore();
 
                     mapCtx.fillStyle = '#eceff4';
@@ -1302,34 +992,15 @@ def render_mission_console():
                     mapCtx.lineTo(gsX, gsY + 5); mapCtx.lineTo(gsX - 5, gsY);
                     mapCtx.closePath(); mapCtx.fill();
 
-                    mapCtx.fillStyle = '#eceff4';
-                    mapCtx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
-                    mapCtx.fillText('RSOC ADELAIDE (-34.92°S, 138.61°E)', Math.min(mapW - 220, gsX + 8), Math.max(14, gsY - 5));
-
-                    const satX = lonToX(cur.lon);
-                    const satY = latToY(cur.lat);
-
+                    const satX = lonToX(cur.lon), satY = latToY(cur.lat);
                     mapCtx.fillStyle = IS_ALERT ? '#d96b6b' : '#7fb08a';
-                    mapCtx.beginPath();
-                    mapCtx.arc(satX, satY, 5.5, 0, Math.PI * 2);
-                    mapCtx.fill();
-                    mapCtx.strokeStyle = '#ffffff';
-                    mapCtx.lineWidth = 1.3;
-                    mapCtx.stroke();
+                    mapCtx.beginPath(); mapCtx.arc(satX, satY, 5.5, 0, Math.PI * 2); mapCtx.fill();
+                    mapCtx.strokeStyle = '#ffffff'; mapCtx.lineWidth = 1.3; mapCtx.stroke();
 
                     const latStr = (cur.lat >= 0 ? '+' : '') + cur.lat.toFixed(1) + '°';
                     const lonStr = (cur.lon >= 0 ? '+' : '') + cur.lon.toFixed(1) + '°';
-                    const tagText = `SOLARIA-3U (${{latStr}}, ${{lonStr}})`;
-                    mapCtx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
-                    const labelX = satX > mapW * 0.72 ? satX - 165 : satX + 9;
-                    const labelY = satY < 24 ? satY + 14 : satY - 6;
-                    mapCtx.fillStyle = 'rgba(13, 14, 17, 0.84)';
-                    mapCtx.fillRect(labelX - 2, labelY - 10, mapCtx.measureText(tagText).width + 4, 13);
-                    mapCtx.fillStyle = '#eceff4';
-                    mapCtx.fillText(tagText, labelX, labelY);
-
-                    subsatEl.textContent = `SOLARIA-3U // SUB-SAT: ${{latStr}}, ${{lonStr}} // 550 km J2 SSO (97.6°)`;
-                    passEl.textContent = `RSOC ADL (-34.9203°S, 138.6086°E) // ${{cur.inAos ? 'AOS IN RANGE' : (FORCE_DL ? 'SIM PASS RX' : 'LOS')}} | EL ${{cur.elevDeg >= 0 ? '+' : ''}}${{cur.elevDeg.toFixed(1)}}° (${{cur.slantKm.toFixed(0)}} km)`;
+                    subsatEl.textContent = `SOLARIA-3U // ${{latStr}}, ${{lonStr}}`;
+                    passEl.textContent = `RSOC ADL // ${{cur.inAos ? 'AOS' : (FORCE_DL ? 'SIM RX' : 'LOS')}} | EL ${{cur.elevDeg >= 0 ? '+' : ''}}${{cur.elevDeg.toFixed(1)}}° (${{cur.slantKm.toFixed(0)}} km)`;
                     passEl.style.color = activePass ? '#7fb08a' : '#cfd4dc';
 
                     draw3DGlobe(cur, nowSec);
@@ -1338,37 +1009,19 @@ def render_mission_console():
                     mapCtx.font = '11px "JetBrains Mono", Consolas, monospace';
                     mapCtx.fillText('GROUND TRACK ERROR: ' + err.message, 12, 24);
                 }}
-
                 requestAnimationFrame(draw);
             }}
             requestAnimationFrame(draw);
         </script>
-    """, height=462)
+    """, height=445)
 
-    # 06 // Adelaide Ground Station Downlink Archive & Mission Event Log
+    # 06 // Adelaide Downlink Archive (when frames received) & Event Log
     if st.session_state.rx_archive:
-        st.markdown('<div class="ops-section-hdr">06A // RSOC Adelaide Lot 14 Downlinked Telemetry Archive</div>', unsafe_allow_html=True)
-        st.dataframe(
-            pd.DataFrame(st.session_state.rx_archive[::-1]),
-            use_container_width=True,
-            hide_index=True
-        )
+        st.markdown('<div class="ops-section-hdr">06A // Adelaide Downlink Archive</div>', unsafe_allow_html=True)
+        st.dataframe(pd.DataFrame(st.session_state.rx_archive[::-1]), use_container_width=True, hide_index=True)
 
-    st.markdown('<div class="ops-section-hdr">06 // Mission Event Log</div>', unsafe_allow_html=True)
-    timeline_df = pd.DataFrame(st.session_state.event_log[::-1])
-    st.dataframe(
-        timeline_df,
-        use_container_width=True,
-        hide_index=True,
-        column_config={
-            "Timestamp (UTC)": st.column_config.TextColumn(width="medium"),
-            "Event": st.column_config.TextColumn(width="medium"),
-            "Class": st.column_config.TextColumn(width="small"),
-            "AI Output": st.column_config.TextColumn(width="small"),
-            "Priority": st.column_config.TextColumn(width="small"),
-            "Log Message": st.column_config.TextColumn(width="large"),
-        }
-    )
+    st.markdown('<div class="ops-section-hdr">06 // Event Log</div>', unsafe_allow_html=True)
+    st.dataframe(pd.DataFrame(st.session_state.event_log[::-1]), use_container_width=True, hide_index=True)
 
 
 render_mission_console()
