@@ -623,7 +623,7 @@ def render_mission_console():
                 <div class="cell-v {queue_cls}">{queue_label}</div>
             </div>
             <div class="cell">
-                <div class="cell-k">NOAA Sample (4–5m Lag)</div>
+                <div class="cell-k">Latest NOAA Sample</div>
                 <div class="cell-v">{res["sample_utc"]}</div>
             </div>
         </div>
@@ -666,23 +666,21 @@ def render_mission_console():
 
     with col_chart:
         st.markdown('<div class="ops-section-hdr">03 // X-Ray Flux Trace (0.1–0.8 nm, 6h)</div>', unsafe_allow_html=True)
-        plot_times = pd.to_datetime(times, utc=True)
-        plot_df = pd.DataFrame({"UTC": plot_times, "Flux": flux})
-        latest_sample_ts = plot_times[-1]
-        x_max = max(latest_sample_ts, now_utc)
+        plot_times = list(pd.to_datetime(times, utc=True))
+        plot_flux = list(flux)
+        if now_utc > plot_times[-1]:
+            plot_times.append(now_utc)
+            plot_flux.append(res["current_flux"])
 
+        plot_df = pd.DataFrame({"UTC": plot_times, "Flux": plot_flux})
         thresholds = pd.DataFrame([
             {"Level": "X-CLASS (1e-4)", "Value": 1e-4, "Color": "#8c4646"},
             {"Level": "M-CLASS (1e-5)", "Value": 1e-5, "Color": "#8a6d3b"},
             {"Level": "C-CLASS (1e-6)", "Value": 1e-6, "Color": "#4c6b53"},
         ])
-        sample_marker_df = pd.DataFrame([{
-            "UTC": latest_sample_ts,
-            "Flux": res["current_flux"],
-            "Label": f"SAMPLE {latest_sample_ts.strftime('%H:%M UTC')}"
-        }])
-        wall_now_df = pd.DataFrame([{
+        now_marker_df = pd.DataFrame([{
             "UTC": now_utc,
+            "Flux": res["current_flux"],
             "Label": f"NOW {now_utc.strftime('%H:%M UTC')}"
         }])
 
@@ -693,8 +691,13 @@ def render_mission_console():
             x=alt.X(
                 "UTC:T",
                 title="UTC",
-                scale=alt.Scale(domain=[plot_times[0], x_max]),
-                axis=alt.Axis(gridColor="#1b1e24", domainColor="#2c303a", labelColor="#7c828e", titleColor="#7c828e")
+                axis=alt.Axis(
+                    format="%H:%M",
+                    gridColor="#1b1e24",
+                    domainColor="#2c303a",
+                    labelColor="#7c828e",
+                    titleColor="#7c828e"
+                )
             ),
             y=alt.Y(
                 "Flux:Q",
@@ -706,22 +709,17 @@ def render_mission_console():
         rules = alt.Chart(thresholds).mark_rule(strokeDash=[3, 3], strokeWidth=1.0).encode(y="Value:Q", color=alt.Color("Color:N", scale=None))
         labels = alt.Chart(thresholds).mark_text(align="left", dx=4, dy=-5, fontSize=10, font="monospace").encode(x=alt.value(0), y="Value:Q", text="Level:N", color=alt.Color("Color:N", scale=None))
 
-        sample_rule = alt.Chart(sample_marker_df).mark_rule(strokeDash=[3, 3], strokeWidth=1.1, color="#ffbe2e").encode(x="UTC:T")
-        sample_pt = alt.Chart(sample_marker_df).mark_point(
+        now_rule = alt.Chart(now_marker_df).mark_rule(strokeDash=[3, 3], strokeWidth=1.2, color="#ff4d4d").encode(x="UTC:T")
+        now_pt = alt.Chart(now_marker_df).mark_point(
             size=80, filled=True,
             color="#ff4d4d",
             stroke="#ffffff", strokeWidth=1.4
         ).encode(x="UTC:T", y="Flux:Q")
-        sample_txt = alt.Chart(sample_marker_df).mark_text(
-            align="right", dx=-8, dy=-10, fontSize=10, font="monospace", fontWeight="bold", color="#ffbe2e"
+        now_txt = alt.Chart(now_marker_df).mark_text(
+            align="right", dx=-8, dy=-10, fontSize=10, font="monospace", fontWeight="bold", color="#ff7b7b"
         ).encode(x="UTC:T", y="Flux:Q", text="Label:N")
 
-        wall_rule = alt.Chart(wall_now_df).mark_rule(strokeWidth=1.2, color="#7fb08a").encode(x="UTC:T")
-        wall_txt = alt.Chart(wall_now_df).mark_text(
-            align="right", dx=-4, dy=12, fontSize=9, font="monospace", color="#7fb08a"
-        ).encode(x="UTC:T", y=alt.value(0), text="Label:N")
-
-        layers = flux_line + rules + labels + sample_rule + sample_pt + sample_txt + wall_rule + wall_txt
+        layers = flux_line + rules + labels + now_rule + now_pt + now_txt
         st.altair_chart(layers.properties(height=330).configure_view(stroke="#252830", fill="#111317"), use_container_width=True)
 
     with col_json:
