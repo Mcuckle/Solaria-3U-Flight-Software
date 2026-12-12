@@ -320,7 +320,6 @@ def run_onboard_pipeline(flux_arr: np.ndarray, times_arr: np.ndarray, model, sim
     }
 
     packet["downlink_control"]["compressed_packet_bytes"] = len(json.dumps(packet).encode("utf-8"))
-    packet["downlink_control"]["compressed_packet_bytes"] = len(json.dumps(packet).encode("utf-8"))
     compressed_bytes = packet["downlink_control"]["compressed_packet_bytes"]
     reduction_pct = (1.0 - (compressed_bytes / raw_buffer_bytes)) * 100.0
 
@@ -762,37 +761,93 @@ def render_mission_console():
             </div>
         """, unsafe_allow_html=True)
 
-    # 05 // Live Animated 550 km SSO Ground Track & RSOC Lot 14 Pass View
+    # 05 // 3D Orthographic Earth & SOLARIA-3U 550 km SSO Orbit Model
     st.markdown(
-        '<div class="ops-section-hdr">05 // Live SSO Ground Track &amp; RSOC Adelaide Pass View (550 km Dawn-Dusk Orbit)</div>',
+        '<div class="ops-section-hdr">05 // 3D Earth &amp; SOLARIA-3U Orbit Model (550 km SSO, 97.6° Inclination)</div>',
         unsafe_allow_html=True
     )
     alert_js = "true" if is_alert else "false"
     components.html(f"""
         <div style="background:#111317; border:1px solid #252830; border-radius:2px; padding:6px 10px;">
-            <canvas id="sso_canvas" style="width:100%; height:215px; display:block;"></canvas>
+            <canvas id="globe_canvas" style="width:100%; height:290px; display:block;"></canvas>
         </div>
         <script>
-            const canvas = document.getElementById('sso_canvas');
+            const canvas = document.getElementById('globe_canvas');
             const ctx = canvas.getContext('2d');
             const GS_LAT = -34.9203;
             const GS_LON = 138.6086;
             const INC = 97.6 * Math.PI / 180;
             const PERIOD_S = 5739.0;
+            const R_EARTH = 6371.0;
+            const R_ORB = R_EARTH + 550.0;
             const IS_ALERT = {alert_js};
+
+            // Simplified continent polygons [lat, lon]
+            const LANDMASSES = [
+                // Australia
+                [[-12.5,131.0],[-11.2,136.5],[-16.5,141.5],[-10.7,142.5],[-18.0,146.5],[-25.0,153.2],[-33.8,151.3],[-37.8,149.9],[-38.8,146.0],[-37.9,140.5],[-35.2,137.0],[-34.8,135.8],[-31.6,131.0],[-34.9,117.5],[-33.8,115.0],[-22.0,114.0],[-17.0,122.2],[-14.0,126.5],[-12.5,131.0]],
+                // Tasmania
+                [[-40.8,144.8],[-41.2,148.3],[-43.4,147.0],[-42.8,145.3],[-40.8,144.8]],
+                // New Zealand (North & South)
+                [[-34.4,172.7],[-37.7,178.5],[-41.3,174.8],[-38.0,174.5],[-34.4,172.7]],
+                [[-41.5,174.0],[-44.0,172.5],[-46.6,168.3],[-45.0,166.8],[-41.5,174.0]],
+                // Maritime SE Asia & Indonesia
+                [[1.2,103.8],[6.2,100.3],[-5.9,105.8],[-8.7,115.2],[-8.5,127.0],[-1.5,119.0],[1.5,109.0],[1.2,103.8]],
+                [[-0.5,101.0],[-5.8,105.5],[-7.6,114.3],[-6.0,106.5],[-0.5,101.0]],
+                [[5.5,116.0],[1.0,117.8],[-3.5,115.8],[1.5,109.5],[5.5,116.0]],
+                [[18.3,120.5],[14.5,121.0],[7.0,125.5],[12.5,124.0],[18.3,120.5]],
+                // Mainland Asia
+                [[22.2,114.2],[31.2,121.5],[37.5,127.0],[40.0,122.0],[35.0,136.5],[43.0,145.0],[55.0,137.0],[66.0,170.0],[71.0,130.0],[72.0,70.0],[60.0,30.0],[41.0,29.0],[36.5,36.0],[26.0,56.5],[23.0,69.0],[8.0,77.5],[21.5,92.0],[13.5,100.5],[8.5,104.8],[21.0,107.5],[22.2,114.2]],
+                // Africa
+                [[37.0,10.0],[32.0,32.5],[12.0,43.5],[11.5,51.2],[-11.0,40.5],[-26.0,32.8],[-34.8,20.0],[-33.9,18.4],[-17.0,11.8],[-4.0,9.5],[5.0,-4.0],[14.7,-17.5],[21.0,-17.0],[35.8,-5.9],[37.0,10.0]],
+                // Europe
+                [[36.0,-5.6],[43.5,-9.0],[48.5,-4.5],[53.5,8.5],[57.5,10.5],[60.0,5.0],[71.0,25.0],[65.0,42.0],[45.0,38.0],[41.0,29.0],[37.5,22.5],[40.5,18.0],[44.5,12.5],[43.0,5.0],[36.0,-5.6]],
+                // North America
+                [[15.0,-92.5],[21.0,-87.0],[29.5,-95.0],[25.5,-80.2],[35.0,-75.5],[44.5,-66.0],[51.5,-55.5],[60.0,-64.0],[70.0,-82.0],[71.0,-156.0],[60.0,-148.0],[48.5,-124.8],[32.5,-117.2],[23.0,-110.0],[15.0,-92.5]],
+                // South America
+                [[11.5,-71.5],[8.5,-60.0],[0.0,-50.0],[-8.0,-35.0],[-23.0,-43.0],[-35.0,-57.5],[-54.8,-68.3],[-53.0,-74.0],[-41.0,-73.8],[-18.0,-70.5],[-4.0,-81.0],[11.5,-71.5]],
+                // Antarctica (rim)
+                [[-65.0,-180.0],[-67.0,-120.0],[-66.5,-60.0],[-68.0,0.0],[-66.5,60.0],[-66.0,120.0],[-67.5,180.0],[-89.5,180.0],[-89.5,-180.0],[-65.0,-180.0]]
+            ];
 
             function resize() {{
                 const rect = canvas.getBoundingClientRect();
                 const dpr = window.devicePixelRatio || 1;
                 canvas.width = Math.max(300, Math.floor(rect.width * dpr));
-                canvas.height = Math.max(180, Math.floor(rect.height * dpr));
+                canvas.height = Math.max(220, Math.floor(rect.height * dpr));
                 ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             }}
             resize();
             window.addEventListener('resize', resize);
 
-            function lonToX(lon, w) {{ return ((lon + 180) / 360) * w; }}
-            function latToY(lat, h) {{ return ((90 - lat) / 180) * h; }}
+            // Convert [latDeg, lonDeg, altKm] in ECEF-like frame to 3D rotated view
+            function llaTo3D(latDeg, lonDeg, altKm, rotY, tiltX) {{
+                const lat = latDeg * Math.PI / 180;
+                const lon = lonDeg * Math.PI / 180;
+                const r = (R_EARTH + altKm) / R_EARTH;
+                let x = r * Math.cos(lat) * Math.cos(lon);
+                let y = r * Math.sin(lat);
+                let z = r * Math.cos(lat) * Math.sin(lon);
+
+                // Rotate around Y (longitude camera framing)
+                const cy = Math.cos(rotY), sy = Math.sin(rotY);
+                const x1 = x * cy + z * sy;
+                const z1 = -x * sy + z * cy;
+
+                // Slight X tilt for natural 3D perspective
+                const cx = Math.cos(tiltX), sx = Math.sin(tiltX);
+                const y2 = y * cx - z1 * sx;
+                const z2 = y * sx + z1 * cx;
+                return {{ x: x1, y: y2, z: z2 }};
+            }}
+
+            function project(pt3, cx, cy, radPx) {{
+                return {{
+                    sx: cx + pt3.x * radPx,
+                    sy: cy - pt3.y * radPx,
+                    z: pt3.z
+                }};
+            }}
 
             function satPosAt(epochSec) {{
                 const argLat = (2 * Math.PI * (((epochSec % PERIOD_S) + PERIOD_S) % PERIOD_S)) / PERIOD_S;
@@ -806,107 +861,210 @@ def render_mission_console():
             }}
 
             function haversineKm(lat1, lon1, lat2, lon2) {{
-                const R = 6371;
                 const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
                 const dp = (lat2 - lat1) * Math.PI / 180, dl = (lon2 - lon1) * Math.PI / 180;
                 const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
-                return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+                return R_EARTH * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
             }}
 
             function draw() {{
                 const w = canvas.clientWidth || 900;
-                const h = canvas.clientHeight || 215;
+                const h = canvas.clientHeight || 290;
                 ctx.clearRect(0, 0, w, h);
 
                 try {{
-                    ctx.strokeStyle = '#1b1e24';
-                    ctx.lineWidth = 1;
-                    for (let lon = -150; lon <= 150; lon += 30) {{
-                        const x = lonToX(lon, w);
-                        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
-                    }}
-                    for (let lat = -60; lat <= 60; lat += 30) {{
-                        const y = latToY(lat, h);
-                        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
-                    }}
-                    ctx.strokeStyle = '#262a33';
-                    const eqY = latToY(0, h);
-                    ctx.beginPath(); ctx.moveTo(0, eqY); ctx.lineTo(w, eqY); ctx.stroke();
-
+                    const cx = w * 0.5;
+                    const cy = h * 0.52;
+                    const radPx = Math.min(w * 0.24, h * 0.36);
                     const nowSec = Date.now() / 1000;
+                    const cur = satPosAt(nowSec);
 
-                    ctx.strokeStyle = IS_ALERT ? '#8c4646' : '#465666';
-                    ctx.lineWidth = 1.3;
-                    let prev = null;
-                    for (let dt = -4200; dt <= 1500; dt += 30) {{
-                        const p = satPosAt(nowSec + dt);
-                        const x = lonToX(p.lon, w), y = latToY(p.lat, h);
-                        if (prev && Math.abs(x - prev.x) < w * 0.45) {{
-                            ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(x, y); ctx.stroke();
-                        }}
-                        prev = {{ x: x, y: y }};
+                    // Center camera longitude smoothly between Adelaide and sub-satellite longitude
+                    const rotY = -((GS_LON * 0.55 + cur.lon * 0.45) * Math.PI / 180) + Math.PI * 0.5;
+                    const tiltX = 0.34;
+
+                    // Subtle starfield / grid ticks
+                    ctx.fillStyle = '#262a33';
+                    for (let i = 0; i < 24; i++) {{
+                        const sx = ((i * 173 + 37) % Math.max(100, Math.floor(w)));
+                        const sy = ((i * 89 + 19) % Math.max(80, Math.floor(h)));
+                        ctx.fillRect(sx, sy, 1, 1);
                     }}
 
-                    const gsX = lonToX(GS_LON, w);
-                    const gsY = latToY(GS_LAT, h);
-                    const rxDeg = (2350 / 111.32) * (w / 360);
-                    const ryDeg = (2350 / 110.57) * (h / 180);
+                    // Earth sphere base & shading
+                    const grad = ctx.createRadialGradient(
+                        cx - radPx * 0.3, cy - radPx * 0.3, radPx * 0.1,
+                        cx, cy, radPx * 1.05
+                    );
+                    grad.addColorStop(0, '#1e2733');
+                    grad.addColorStop(0.75, '#131820');
+                    grad.addColorStop(1, '#0c0f14');
 
-                    const cur = satPosAt(nowSec);
-                    const gndKm = haversineKm(cur.lat, cur.lon, GS_LAT, GS_LON);
-                    const slantKm = Math.sqrt(gndKm * gndKm + 550 * 550);
-                    const inAOS = gndKm <= 2350;
+                    ctx.fillStyle = grad;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, radPx, 0, Math.PI * 2);
+                    ctx.fill();
 
+                    ctx.strokeStyle = '#333b48';
+                    ctx.lineWidth = 1.2;
+                    ctx.stroke();
+
+                    // Clip inside Earth sphere for surface graticule & continents
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, radPx, 0, Math.PI * 2);
+                    ctx.clip();
+
+                    // Lat/Lon grid lines on sphere
+                    ctx.strokeStyle = 'rgba(130, 145, 165, 0.13)';
+                    ctx.lineWidth = 0.8;
+                    for (let lat = -60; lat <= 60; lat += 30) {{
+                        ctx.beginPath();
+                        for (let lon = -180; lon <= 180; lon += 6) {{
+                            const p = project(llaTo3D(lat, lon, 0, rotY, tiltX), cx, cy, radPx);
+                            if (lon === -180) ctx.moveTo(p.sx, p.sy);
+                            else ctx.lineTo(p.sx, p.sy);
+                        }}
+                        ctx.stroke();
+                    }}
+                    for (let lon = -180; lon < 180; lon += 30) {{
+                        ctx.beginPath();
+                        for (let lat = -90; lat <= 90; lat += 6) {{
+                            const p = project(llaTo3D(lat, lon, 0, rotY, tiltX), cx, cy, radPx);
+                            if (lat === -90) ctx.moveTo(p.sx, p.sy);
+                            else ctx.lineTo(p.sx, p.sy);
+                        }}
+                        ctx.stroke();
+                    }}
+
+                    // Continents (front-facing segments)
+                    ctx.fillStyle = 'rgba(95, 118, 138, 0.24)';
+                    ctx.strokeStyle = 'rgba(155, 176, 193, 0.55)';
+                    ctx.lineWidth = 1.0;
+                    for (const poly of LANDMASSES) {{
+                        ctx.beginPath();
+                        let started = false;
+                        for (const [lat, lon] of poly) {{
+                            const p = project(llaTo3D(lat, lon, 0, rotY, tiltX), cx, cy, radPx);
+                            if (p.z > -0.1) {{
+                                if (!started) {{ ctx.moveTo(p.sx, p.sy); started = true; }}
+                                else ctx.lineTo(p.sx, p.sy);
+                            }} else {{
+                                started = false;
+                            }}
+                        }}
+                        ctx.fill();
+                        ctx.stroke();
+                    }}
+
+                    // RSOC Adelaide Lot 14 marker on Earth surface
+                    const gs3 = llaTo3D(GS_LAT, GS_LON, 0, rotY, tiltX);
+                    const gsP = project(gs3, cx, cy, radPx);
+                    if (gs3.z > -0.05) {{
+                        ctx.fillStyle = '#9bb0c1';
+                        ctx.beginPath();
+                        ctx.arc(gsP.sx, gsP.sy, 3.5, 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
+                        ctx.fillText('RSOC LOT 14', gsP.sx + 6, gsP.sy - 4);
+                    }}
+
+                    ctx.restore();
+
+                    // Full 550 km SSO orbital ring around 3D Earth (back half dashed, front half solid)
+                    const orbPts = [];
+                    for (let i = 0; i <= 180; i++) {{
+                        const tSample = nowSec + (i / 180) * PERIOD_S;
+                        const sp = satPosAt(tSample);
+                        const pt = project(llaTo3D(sp.lat, sp.lon, 550, rotY, tiltX), cx, cy, radPx);
+                        orbPts.push(pt);
+                    }}
+
+                    // Back half
                     ctx.save();
                     ctx.setLineDash([3, 3]);
-                    ctx.strokeStyle = inAOS ? '#7fb08a' : '#3a404c';
-                    ctx.lineWidth = 1;
+                    ctx.strokeStyle = 'rgba(120, 135, 155, 0.28)';
+                    ctx.lineWidth = 1.0;
                     ctx.beginPath();
-                    ctx.ellipse(gsX, gsY, Math.max(8, rxDeg), Math.max(5, ryDeg), 0, 0, Math.PI * 2);
+                    for (let i = 0; i < orbPts.length; i++) {{
+                        const p = orbPts[i];
+                        if (p.z < 0) {{
+                            if (i === 0 || orbPts[i - 1].z >= 0) ctx.moveTo(p.sx, p.sy);
+                            else ctx.lineTo(p.sx, p.sy);
+                        }}
+                    }}
                     ctx.stroke();
                     ctx.restore();
 
-                    ctx.fillStyle = '#9bb0c1';
+                    // Front half
+                    ctx.strokeStyle = IS_ALERT ? '#d96b6b' : '#7fb08a';
+                    ctx.lineWidth = 1.6;
                     ctx.beginPath();
-                    ctx.moveTo(gsX, gsY - 5); ctx.lineTo(gsX + 5, gsY);
-                    ctx.lineTo(gsX, gsY + 5); ctx.lineTo(gsX - 5, gsY);
-                    ctx.closePath(); ctx.fill();
+                    for (let i = 0; i < orbPts.length; i++) {{
+                        const p = orbPts[i];
+                        if (p.z >= 0) {{
+                            if (i === 0 || orbPts[i - 1].z < 0) ctx.moveTo(p.sx, p.sy);
+                            else ctx.lineTo(p.sx, p.sy);
+                        }}
+                    }}
+                    ctx.stroke();
 
-                    ctx.fillStyle = '#9bb0c1';
-                    ctx.font = '10px "JetBrains Mono", Consolas, monospace';
-                    ctx.fillText('RSOC LOT 14 (-34.92°S, 138.61°E)', Math.min(w - 195, gsX + 8), Math.max(14, gsY - 6));
+                    // Live SOLARIA-3U CubeSat position & nadir drop line
+                    const sat3 = llaTo3D(cur.lat, cur.lon, 550, rotY, tiltX);
+                    const satP = project(sat3, cx, cy, radPx);
+                    const nadP = project(llaTo3D(cur.lat, cur.lon, 0, rotY, tiltX), cx, cy, radPx);
 
-                    const satX = lonToX(cur.lon, w);
-                    const satY = latToY(cur.lat, h);
+                    ctx.save();
+                    ctx.setLineDash([2, 2]);
+                    ctx.strokeStyle = 'rgba(236, 239, 244, 0.35)';
+                    ctx.lineWidth = 0.9;
+                    ctx.beginPath();
+                    ctx.moveTo(satP.sx, satP.sy);
+                    ctx.lineTo(nadP.sx, nadP.sy);
+                    ctx.stroke();
+                    ctx.restore();
+
                     ctx.fillStyle = IS_ALERT ? '#d96b6b' : '#7fb08a';
                     ctx.beginPath();
-                    ctx.arc(satX, satY, 4.5, 0, Math.PI * 2);
+                    ctx.arc(satP.sx, satP.sy, 5, 0, Math.PI * 2);
                     ctx.fill();
                     ctx.strokeStyle = '#eceff4';
-                    ctx.lineWidth = 1;
+                    ctx.lineWidth = 1.2;
                     ctx.stroke();
 
                     ctx.fillStyle = '#eceff4';
                     ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
                     const latStr = (cur.lat >= 0 ? '+' : '') + cur.lat.toFixed(1) + '°';
                     const lonStr = (cur.lon >= 0 ? '+' : '') + cur.lon.toFixed(1) + '°';
-                    ctx.fillText(`SOLARIA-3U [${{latStr}}, ${{lonStr}}]`, Math.min(w - 175, satX + 8), Math.min(h - 10, satY + 12));
+                    ctx.fillText(`SOLARIA-3U (${{latStr}}, ${{lonStr}})`, satP.sx + 8, satP.sy - 4);
+
+                    // Left & right telemetry readouts flanking the globe
+                    const gndKm = haversineKm(cur.lat, cur.lon, GS_LAT, GS_LON);
+                    const slantKm = Math.sqrt(gndKm * gndKm + 550 * 550);
+                    const inAOS = gndKm <= 2350;
 
                     ctx.fillStyle = '#8b909a';
                     ctx.font = '10px "JetBrains Mono", Consolas, monospace';
-                    const aosStatus = inAOS ? 'AOS / IN RANGE' : 'OUT OF RANGE';
-                    ctx.fillText(`SLANT RANGE: ${{slantKm.toFixed(0)}} km  |  PASS STATE: ${{aosStatus}}`, 10, 14);
+                    ctx.fillText('ORBIT: 550 km SSO (97.6°)', 12, 20);
+                    ctx.fillText('PERIOD: 95.65 min', 12, 36);
+                    ctx.fillText(`SUB-SAT: ${{latStr}}, ${{lonStr}}`, 12, 52);
+
+                    ctx.fillStyle = inAOS ? '#7fb08a' : '#8b909a';
+                    ctx.fillText(`LINK: ${{inAOS ? 'AOS IN RANGE' : 'OUT OF RANGE'}}`, 12, h - 28);
+                    ctx.fillStyle = '#8b909a';
+                    ctx.fillText(`SLANT: ${{slantKm.toFixed(0)}} km`, 12, h - 12);
+
                 }} catch (err) {{
                     ctx.fillStyle = '#d96b6b';
                     ctx.font = '11px "JetBrains Mono", Consolas, monospace';
-                    ctx.fillText('CANVAS ERROR: ' + err.message, 12, 24);
+                    ctx.fillText('3D ORBIT ERROR: ' + err.message, 12, 24);
                 }}
 
                 requestAnimationFrame(draw);
             }}
             requestAnimationFrame(draw);
         </script>
-    """, height=235)
+    """, height=310)
 
     # 06 // Event Log
     st.markdown('<div class="ops-section-hdr">06 // Mission Event Log</div>', unsafe_allow_html=True)
