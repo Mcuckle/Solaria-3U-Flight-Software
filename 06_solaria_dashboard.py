@@ -490,3 +490,45 @@ def render_mission_console():
             text="Level:N",
             color=alt.Color("Color:N", scale=None)
         )
+
+        layers = flux_line + rules + labels
+
+        if inject_flare:
+            peak_pt = pd.DataFrame([{
+                "UTC": pd.to_datetime(times[-1]),
+                "Flux": res["current_flux"],
+                "Tag": f"SIMULATED {res['f_class']} PEAK"
+            }])
+            marker = alt.Chart(peak_pt).mark_point(
+                size=110, filled=True, color="#ef4444", stroke="#ffffff", strokeWidth=1.5
+            ).encode(x="UTC:T", y="Flux:Q")
+            marker_text = alt.Chart(peak_pt).mark_text(
+                align="right", dx=-10, dy=-10, fontSize=11, fontWeight="bold", color="#fca5a5"
+            ).encode(x="UTC:T", y="Flux:Q", text="Tag:N")
+            layers = layers + marker + marker_text
+
+        st.altair_chart(layers.properties(height=350), use_container_width=True)
+
+    with col_json:
+        st.markdown("##### Prioritised Downlink Telemetry Packet")
+        st.json(res["packet"])
+
+    # 6. End-to-End Mission Event Timeline
+    st.markdown("##### Mission Event Timeline (Payload Ingest, AI Inference & Downlink Queue)")
+    timeline_df = pd.DataFrame(st.session_state.event_log[::-1])
+    st.dataframe(
+        timeline_df,
+        use_container_width=True,
+        hide_index=True,
+        column_config={
+            "Timestamp (UTC)": st.column_config.TextColumn(width="medium"),
+            "Stage / Event": st.column_config.TextColumn(width="medium"),
+            "Solar Class": st.column_config.TextColumn(width="small"),
+            "AI State": st.column_config.TextColumn(width="small"),
+            "Priority": st.column_config.TextColumn(width="small"),
+            "Telemetry Detail": st.column_config.TextColumn(width="large"),
+        }
+    )
+
+
+render_mission_console()
