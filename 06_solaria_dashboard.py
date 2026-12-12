@@ -800,9 +800,9 @@ def render_mission_console():
                 const d = new Date(epochSec * 1000);
                 const utcHrs = d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600 + d.getUTCMilliseconds() / 3600000;
                 const raan = ((90 - utcHrs * 15) % 360 + 360) % 360;
-                const lonNode = Math.atan2(Math.cos(INC) * Math.sin(argLat), Math.cos(arg_lat)) * 180 / Math.PI;
+                const lonNode = Math.atan2(Math.cos(INC) * Math.sin(argLat), Math.cos(argLat)) * 180 / Math.PI;
                 const lon = (((raan + lonNode + 180) % 360) + 360) % 360 - 180;
-                return {{ lat, lon }};
+                return {{ lat: lat, lon: lon }};
             }}
 
             function haversineKm(lat1, lon1, lat2, lon2) {{
@@ -818,83 +818,89 @@ def render_mission_console():
                 const h = canvas.clientHeight || 215;
                 ctx.clearRect(0, 0, w, h);
 
-                ctx.strokeStyle = '#1b1e24';
-                ctx.lineWidth = 1;
-                for (let lon = -150; lon <= 150; lon += 30) {{
-                    const x = lonToX(lon, w);
-                    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
-                }}
-                for (let lat = -60; lat <= 60; lat += 30) {{
-                    const y = latToY(lat, h);
-                    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
-                }}
-                ctx.strokeStyle = '#262a33';
-                const eqY = latToY(0, h);
-                ctx.beginPath(); ctx.moveTo(0, eqY); ctx.lineTo(w, eqY); ctx.stroke();
-
-                const nowSec = Date.now() / 1000;
-
-                ctx.strokeStyle = IS_ALERT ? '#8c4646' : '#465666';
-                ctx.lineWidth = 1.3;
-                let prev = null;
-                for (let dt = -4200; dt <= 1500; dt += 30) {{
-                    const p = satPosAt(nowSec + dt);
-                    const x = lonToX(p.lon, w), y = latToY(p.lat, h);
-                    if (prev && Math.abs(x - prev.x) < w * 0.45) {{
-                        ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(x, y); ctx.stroke();
+                try {{
+                    ctx.strokeStyle = '#1b1e24';
+                    ctx.lineWidth = 1;
+                    for (let lon = -150; lon <= 150; lon += 30) {{
+                        const x = lonToX(lon, w);
+                        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
                     }}
-                    prev = {{ x, y }};
+                    for (let lat = -60; lat <= 60; lat += 30) {{
+                        const y = latToY(lat, h);
+                        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+                    }}
+                    ctx.strokeStyle = '#262a33';
+                    const eqY = latToY(0, h);
+                    ctx.beginPath(); ctx.moveTo(0, eqY); ctx.lineTo(w, eqY); ctx.stroke();
+
+                    const nowSec = Date.now() / 1000;
+
+                    ctx.strokeStyle = IS_ALERT ? '#8c4646' : '#465666';
+                    ctx.lineWidth = 1.3;
+                    let prev = null;
+                    for (let dt = -4200; dt <= 1500; dt += 30) {{
+                        const p = satPosAt(nowSec + dt);
+                        const x = lonToX(p.lon, w), y = latToY(p.lat, h);
+                        if (prev && Math.abs(x - prev.x) < w * 0.45) {{
+                            ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(x, y); ctx.stroke();
+                        }}
+                        prev = {{ x: x, y: y }};
+                    }}
+
+                    const gsX = lonToX(GS_LON, w);
+                    const gsY = latToY(GS_LAT, h);
+                    const rxDeg = (2350 / 111.32) * (w / 360);
+                    const ryDeg = (2350 / 110.57) * (h / 180);
+
+                    const cur = satPosAt(nowSec);
+                    const gndKm = haversineKm(cur.lat, cur.lon, GS_LAT, GS_LON);
+                    const slantKm = Math.sqrt(gndKm * gndKm + 550 * 550);
+                    const inAOS = gndKm <= 2350;
+
+                    ctx.save();
+                    ctx.setLineDash([3, 3]);
+                    ctx.strokeStyle = inAOS ? '#7fb08a' : '#3a404c';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.ellipse(gsX, gsY, Math.max(8, rxDeg), Math.max(5, ryDeg), 0, 0, Math.PI * 2);
+                    ctx.stroke();
+                    ctx.restore();
+
+                    ctx.fillStyle = '#9bb0c1';
+                    ctx.beginPath();
+                    ctx.moveTo(gsX, gsY - 5); ctx.lineTo(gsX + 5, gsY);
+                    ctx.lineTo(gsX, gsY + 5); ctx.lineTo(gsX - 5, gsY);
+                    ctx.closePath(); ctx.fill();
+
+                    ctx.fillStyle = '#9bb0c1';
+                    ctx.font = '10px "JetBrains Mono", Consolas, monospace';
+                    ctx.fillText('RSOC LOT 14 (-34.92°S, 138.61°E)', Math.min(w - 195, gsX + 8), Math.max(14, gsY - 6));
+
+                    const satX = lonToX(cur.lon, w);
+                    const satY = latToY(cur.lat, h);
+                    ctx.fillStyle = IS_ALERT ? '#d96b6b' : '#7fb08a';
+                    ctx.beginPath();
+                    ctx.arc(satX, satY, 4.5, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = '#eceff4';
+                    ctx.lineWidth = 1;
+                    ctx.stroke();
+
+                    ctx.fillStyle = '#eceff4';
+                    ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
+                    const latStr = (cur.lat >= 0 ? '+' : '') + cur.lat.toFixed(1) + '°';
+                    const lonStr = (cur.lon >= 0 ? '+' : '') + cur.lon.toFixed(1) + '°';
+                    ctx.fillText(`SOLARIA-3U [${{latStr}}, ${{lonStr}}]`, Math.min(w - 175, satX + 8), Math.min(h - 10, satY + 12));
+
+                    ctx.fillStyle = '#8b909a';
+                    ctx.font = '10px "JetBrains Mono", Consolas, monospace';
+                    const aosStatus = inAOS ? 'AOS / IN RANGE' : 'OUT OF RANGE';
+                    ctx.fillText(`SLANT RANGE: ${{slantKm.toFixed(0)}} km  |  PASS STATE: ${{aosStatus}}`, 10, 14);
+                }} catch (err) {{
+                    ctx.fillStyle = '#d96b6b';
+                    ctx.font = '11px "JetBrains Mono", Consolas, monospace';
+                    ctx.fillText('CANVAS ERROR: ' + err.message, 12, 24);
                 }}
-
-                const gsX = lonToX(GS_LON, w);
-                const gsY = latToY(GS_LAT, h);
-                const rxDeg = (2350 / 111.32) * (w / 360);
-                const ryDeg = (2350 / 110.57) * (h / 180);
-
-                const cur = satPosAt(nowSec);
-                const gndKm = haversineKm(cur.lat, cur.lon, GS_LAT, GS_LON);
-                const slantKm = Math.sqrt(gndKm * gndKm + 550 * 550);
-                const inAOS = gndKm <= 2350;
-
-                ctx.save();
-                ctx.setLineDash([3, 3]);
-                ctx.strokeStyle = inAOS ? '#7fb08a' : '#3a404c';
-                ctx.lineWidth = 1;
-                ctx.beginPath();
-                ctx.ellipse(gsX, gsY, Math.max(8, rxDeg), Math.max(5, ryDeg), 0, 0, Math.PI * 2);
-                ctx.stroke();
-                ctx.restore();
-
-                ctx.fillStyle = '#9bb0c1';
-                ctx.beginPath();
-                ctx.moveTo(gsX, gsY - 5); ctx.lineTo(gsX + 5, gsY);
-                ctx.lineTo(gsX, gsY + 5); ctx.lineTo(gsX - 5, gsY);
-                ctx.closePath(); ctx.fill();
-
-                ctx.fillStyle = '#9bb0c1';
-                ctx.font = '10px "JetBrains Mono", Consolas, monospace';
-                ctx.fillText('RSOC LOT 14 (-34.92°S, 138.61°E)', Math.min(w - 195, gsX + 8), Math.max(14, gsY - 6));
-
-                const satX = lonToX(cur.lon, w);
-                const satY = latToY(cur.lat, h);
-                ctx.fillStyle = IS_ALERT ? '#d96b6b' : '#7fb08a';
-                ctx.beginPath();
-                ctx.arc(satX, satY, 4.5, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.strokeStyle = '#eceff4';
-                ctx.lineWidth = 1;
-                ctx.stroke();
-
-                ctx.fillStyle = '#eceff4';
-                ctx.font = 'bold 10px "JetBrains Mono", Consolas, monospace';
-                const latStr = (cur.lat >= 0 ? '+' : '') + cur.lat.toFixed(1) + '°';
-                const lonStr = (cur.lon >= 0 ? '+' : '') + cur.lon.toFixed(1) + '°';
-                ctx.fillText(`SOLARIA-3U [${{latStr}}, ${{lonStr}}]`, Math.min(w - 175, satX + 8), Math.min(h - 10, satY + 12));
-
-                ctx.fillStyle = '#8b909a';
-                ctx.font = '10px "JetBrains Mono", Consolas, monospace';
-                const aosStatus = inAOS ? 'AOS / IN RANGE' : 'OUT OF RANGE';
-                ctx.fillText(`SLANT RANGE: ${{slantKm.toFixed(0)}} km  |  PASS STATE: ${{aosStatus}}`, 10, 14);
 
                 requestAnimationFrame(draw);
             }}
