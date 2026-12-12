@@ -672,6 +672,11 @@ def render_mission_console():
             {"Level": "M-CLASS (1e-5)", "Value": 1e-5, "Color": "#8a6d3b"},
             {"Level": "C-CLASS (1e-6)", "Value": 1e-6, "Color": "#4c6b53"},
         ])
+        now_marker_df = pd.DataFrame([{
+            "UTC": pd.to_datetime(times[-1]),
+            "Flux": res["current_flux"],
+            "Label": f"NOW ({pd.to_datetime(times[-1]).strftime('%H:%M UTC')})"
+        }])
 
         flux_line = alt.Chart(plot_df).mark_line(
             color="#d96b6b" if inject_flare else "#9bb0c1",
@@ -683,13 +688,17 @@ def render_mission_console():
         )
         rules = alt.Chart(thresholds).mark_rule(strokeDash=[3, 3], strokeWidth=1.0).encode(y="Value:Q", color=alt.Color("Color:N", scale=None))
         labels = alt.Chart(thresholds).mark_text(align="left", dx=4, dy=-5, fontSize=10, font="monospace").encode(x=alt.value(0), y="Value:Q", text="Level:N", color=alt.Color("Color:N", scale=None))
-        layers = flux_line + rules + labels
+        now_rule = alt.Chart(now_marker_df).mark_rule(strokeDash=[4, 3], strokeWidth=1.3, color="#ffbe2e").encode(x="UTC:T")
+        now_pt = alt.Chart(now_marker_df).mark_point(
+            size=80, filled=True,
+            color="#ff4d4d" if inject_flare else "#ffbe2e",
+            stroke="#ffffff", strokeWidth=1.4
+        ).encode(x="UTC:T", y="Flux:Q")
+        now_txt = alt.Chart(now_marker_df).mark_text(
+            align="right", dx=-8, dy=-10, fontSize=10, font="monospace", fontWeight="bold", color="#ffbe2e"
+        ).encode(x="UTC:T", y="Flux:Q", text="Label:N")
 
-        if inject_flare:
-            peak_pt = pd.DataFrame([{"UTC": pd.to_datetime(times[-1]), "Flux": res["current_flux"], "Tag": f"SIM {res['f_class']}"}])
-            layers = layers + alt.Chart(peak_pt).mark_point(size=75, filled=True, color="#d96b6b", stroke="#eceff4", strokeWidth=1.2).encode(x="UTC:T", y="Flux:Q")
-            layers = layers + alt.Chart(peak_pt).mark_text(align="right", dx=-8, dy=-8, fontSize=10, font="monospace", fontWeight="bold", color="#e5a3a3").encode(x="UTC:T", y="Flux:Q", text="Tag:N")
-
+        layers = flux_line + rules + labels + now_rule + now_pt + now_txt
         st.altair_chart(layers.properties(height=330).configure_view(stroke="#252830", fill="#111317"), use_container_width=True)
 
     with col_json:
@@ -856,8 +865,8 @@ def render_mission_console():
 
                 const gmst = ((280.46061837 + 360.98564736629 * daysJ2000) % 360.0) * Math.PI / 180;
                 const xEcef = Math.cos(gmst) * xEci + Math.sin(gmst) * yEci;
-                const yEcef = -Math.sin(gmst) * xEci + Math.cos(gmst) * y_eci;
-                const zEcef = z_eci;
+                const yEcef = -Math.sin(gmst) * xEci + Math.cos(gmst) * yEci;
+                const zEcef = zEci;
 
                 const rXy = Math.hypot(xEcef, yEcef);
                 const lat = Math.atan2(zEcef, rXy) * 180 / Math.PI;
