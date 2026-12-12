@@ -3,7 +3,6 @@ import numpy as np
 import pandas as pd
 import requests
 import streamlit as st
-from scipy.signal import find_peaks
 from sklearn.ensemble import RandomForestClassifier
 
 st.set_page_config(
@@ -47,7 +46,10 @@ st.markdown("""
 def load_trained_ai():
     hist_df = pd.read_csv("solaria_data/goes16_may2024_flares.csv")
     hist_flux = hist_df["flux"].values
-    peak_idx, _ = find_peaks(hist_flux, height=2e-6, distance=20, prominence=1e-6)
+    peak_idx = [
+        i for i in range(6, len(hist_flux) - 1)
+        if hist_flux[i] >= 2e-6 and hist_flux[i] == np.max(hist_flux[max(0, i - 10) : i + 11])
+    ]
 
     X_train, y_train = [], []
     for idx in peak_idx:
