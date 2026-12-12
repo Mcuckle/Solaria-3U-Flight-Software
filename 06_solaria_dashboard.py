@@ -123,47 +123,67 @@ st.markdown("""
         color: #f0d4d4;
     }
 
-    /* Fixed-height scrolling telemetry frame window (matches 330px chart) */
-    .pkt-terminal {
+    /* Clean Decoded Telemetry Packet Inspector (330px fixed height) */
+    .pkt-box {
         height: 330px;
-        overflow-y: auto;
-        background-color: #111317;
+        background-color: #131519;
         border: 1px solid #252830;
         border-radius: 2px;
-        padding: 10px 12px;
+        padding: 10px 14px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        overflow: hidden;
+    }
+    .pkt-top-bar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        border-bottom: 1px solid #22252c;
+        padding-bottom: 6px;
+        margin-bottom: 6px;
         font-family: "JetBrains Mono", "Consolas", monospace;
         font-size: 0.72rem;
-        line-height: 1.42;
-        color: #cfd4dc;
+    }
+    .pkt-group-title {
+        font-family: "JetBrains Mono", "Consolas", monospace;
+        font-size: 0.64rem;
+        color: #6b7280;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        margin-top: 5px;
+        margin-bottom: 2px;
+    }
+    .pkt-row {
         display: flex;
-        flex-direction: column-reverse;
+        justify-content: space-between;
+        align-items: center;
+        padding: 2px 0;
+        border-bottom: 1px solid #1b1e24;
+        font-size: 0.77rem;
     }
-    .pkt-entry {
+    .pkt-row:last-child { border-bottom: none; }
+    .pkt-k { color: #8b909a; }
+    .pkt-v {
+        font-family: "JetBrains Mono", "Consolas", monospace;
+        color: #e2e6ed;
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+    }
+    .pkt-feed {
+        margin-top: 6px;
+        padding-top: 5px;
         border-top: 1px solid #22252c;
-        padding-top: 8px;
-        margin-top: 8px;
-    }
-    .pkt-entry:last-child {
-        border-top: none;
-        padding-top: 0;
-        margin-top: 0;
-    }
-    .pkt-hdr {
+        height: 62px;
+        overflow-y: auto;
+        font-family: "JetBrains Mono", "Consolas", monospace;
+        font-size: 0.69rem;
         color: #7c828e;
-        font-size: 0.68rem;
-        margin-bottom: 3px;
     }
-    .pkt-hdr-alert {
-        color: #d96b6b;
-        font-weight: 700;
-    }
-    .pkt-pre {
-        margin: 0;
-        white-space: pre-wrap;
-        word-break: break-word;
-        color: #b8c0cc;
-        font-family: inherit;
-        font-size: inherit;
+    .pkt-feed-line {
+        padding: 1px 0;
+        display: flex;
+        justify-content: space-between;
     }
     </style>
 """, unsafe_allow_html=True)
@@ -209,16 +229,15 @@ def get_noaa_reference_telemetry():
 
 def classify_flux_level(val: float):
     if val >= 1e-4:
-        return f"X{val / 1e-4:.1f}", "CRITICAL / X-CLASS", "HIGH", "SEVERE_IONOSPHERIC_D_REGION"
+        return f"X{val / 1e-4:.1f}", "CRITICAL / X-CLASS", "HIGH", "Severe Ionospheric D-Region"
     if val >= 1e-5:
-        return f"M{min(val / 1e-5, 9.9):.1f}", "WARNING / M-CLASS", "HIGH", "MODERATE_GEOEFFECTIVE"
+        return f"M{min(val / 1e-5, 9.9):.1f}", "WARNING / M-CLASS", "HIGH", "Moderate Geoeffective"
     if val >= 1e-6:
-        return f"C{min(val / 1e-6, 9.9):.1f}", "ELEVATED / C-CLASS", "MEDIUM", "SUB_FLARE_MONITORING"
-    return f"B{min(val / 1e-7, 9.9):.1f}", "NOMINAL / QUIET SUN", "LOW", "BACKGROUND_SOLAR_MINIMUM"
+        return f"C{min(val / 1e-6, 9.9):.1f}", "ELEVATED / C-CLASS", "MEDIUM", "Sub-Flare Monitoring"
+    return f"B{min(val / 1e-7, 9.9):.1f}", "NOMINAL / QUIET SUN", "LOW", "Background Solar Minimum"
 
 
 def compute_sso_ephemeris(now_utc: pd.Timestamp):
-    """Compute instantaneous 550 km Dawn-Dusk SSO sub-satellite position & RSOC Lot 14 slant range."""
     period_s = 5739.0
     inc_rad = math.radians(97.6)
     epoch_s = now_utc.timestamp()
@@ -230,7 +249,7 @@ def compute_sso_ephemeris(now_utc: pd.Timestamp):
     lon_node = math.degrees(math.atan2(math.cos(inc_rad) * math.sin(arg_lat), math.cos(arg_lat)))
     lon_deg = ((raan_deg + lon_node + 180.0) % 360.0) - 180.0
 
-    # Great-circle distance to Saber RSOC, McEwin Building, Lot Fourteen (-34.9203 S, 138.6086 E)
+    # Saber RSOC, McEwin Building, Lot Fourteen (-34.9203 S, 138.6086 E)
     gs_lat, gs_lon = math.radians(-34.9203), math.radians(138.6086)
     s_lat, s_lon = math.radians(lat_deg), math.radians(lon_deg)
     dlat, dlon = s_lat - gs_lat, s_lon - gs_lon
@@ -307,10 +326,12 @@ def run_onboard_pipeline(flux_arr: np.ndarray, times_arr: np.ndarray, model, sim
 
     return {
         "current_flux": current_flux,
+        "flux_grad": float(np.mean(d1)),
         "sample_utc": sample_utc,
         "f_class": f_class,
         "alert_level": alert_level,
         "priority": priority,
+        "sci_tag": sci_tag,
         "pred": pred,
         "ai_state": ai_state,
         "conf": conf,
@@ -462,7 +483,7 @@ def render_mission_console():
     res = run_onboard_pipeline(flux, times, ai_model, inject_flare, st.session_state.frame_seq)
     is_alert = res["pred"] == 1 or res["current_flux"] >= 1e-5
 
-    # Maintain rolling FIFO stream of downlink packets for fixed-height window
+    # Maintain compact rolling packet log for the bottom strip of the 330px inspector
     if "packet_stream" not in st.session_state:
         st.session_state.packet_stream = []
 
@@ -471,11 +492,13 @@ def render_mission_console():
         st.session_state.packet_stream.append({
             "sig": pkt_sig,
             "seq": st.session_state.frame_seq,
-            "rx_utc": now_utc.strftime("%H:%M:%S UTC"),
-            "alert": is_alert,
-            "json_str": json.dumps(res["packet"], indent=2)
+            "rx_utc": now_utc.strftime("%H:%M:%S"),
+            "f_class": res["f_class"],
+            "priority": res["priority"],
+            "bytes": res["compressed_bytes"],
+            "alert": is_alert
         })
-        st.session_state.packet_stream = st.session_state.packet_stream[-12:]
+        st.session_state.packet_stream = st.session_state.packet_stream[-8:]
 
     if "event_log" not in st.session_state:
         st.session_state.event_log = build_seed_timeline(base_df, ai_model)
@@ -627,7 +650,7 @@ def render_mission_console():
         delta_color="off"
     )
 
-    # 04 // Time-Series Trace & Fixed-Height Scrolling Downlink Frame Window
+    # 04 // Time-Series Trace & Clean Decoded Downlink Frame Inspector
     col_chart, col_json = st.columns([2, 1])
 
     with col_chart:
@@ -702,18 +725,43 @@ def render_mission_console():
         )
 
     with col_json:
-        st.markdown('<div class="ops-section-hdr">04 // Downlink Telemetry Frame Stream (330px Buffer)</div>', unsafe_allow_html=True)
-        blocks = []
-        for entry in reversed(st.session_state.packet_stream):
-            hdr_cls = "pkt-hdr pkt-hdr-alert" if entry["alert"] else "pkt-hdr"
-            escaped_json = html.escape(entry["json_str"])
-            blocks.append(
-                f'<div class="pkt-entry">'
-                f'<div class="{hdr_cls}">[RX {entry["rx_utc"]} // FRAME #{entry["seq"]:04d}]</div>'
-                f'<pre class="pkt-pre">{escaped_json}</pre>'
+        st.markdown('<div class="ops-section-hdr">04 // Decoded Downlink Telemetry Frame</div>', unsafe_allow_html=True)
+        prio_cls = "st-crit" if is_alert else "st-nom"
+        mode_short = "SIMULATED X4.2 INJECTION" if inject_flare else "SIM PAYLOAD (GOES-19 REF)"
+
+        feed_lines = []
+        for item in reversed(st.session_state.packet_stream):
+            c_cls = "st-crit" if item["alert"] else "st-nom"
+            feed_lines.append(
+                f'<div class="pkt-feed-line">'
+                f'<span>#{item["seq"]:04d} &bull; {item["rx_utc"]} UTC</span>'
+                f'<span class="{c_cls}">{item["f_class"]} &bull; {item["priority"]} &bull; {item["bytes"]} B</span>'
                 f'</div>'
             )
-        st.markdown(f'<div class="pkt-terminal">{"".join(blocks)}</div>', unsafe_allow_html=True)
+
+        st.markdown(f"""
+            <div class="pkt-box">
+                <div>
+                    <div class="pkt-top-bar">
+                        <span style="color:#eceff4; font-weight:700;">FRAME #{st.session_state.frame_seq:04d}</span>
+                        <span class="{prio_cls}" style="font-weight:700;">PRIORITY: {res["priority"]}</span>
+                    </div>
+                    <div class="pkt-group-title">Routing &amp; Provenance</div>
+                    <div class="pkt-row"><span class="pkt-k">Target Station</span><span class="pkt-v">RSOC-ADELAIDE-LOT14</span></div>
+                    <div class="pkt-row"><span class="pkt-k">Sample Epoch</span><span class="pkt-v">{res["sample_utc"]}</span></div>
+                    <div class="pkt-row"><span class="pkt-k">Input Mode</span><span class="pkt-v">{mode_short}</span></div>
+                    <div class="pkt-group-title">Payload &amp; Edge AI</div>
+                    <div class="pkt-row"><span class="pkt-k">Flare Class / Flux</span><span class="pkt-v {prio_cls}">{res["f_class"]} ({res["current_flux"]:.2e} W/m²)</span></div>
+                    <div class="pkt-row"><span class="pkt-k">5-Min Flux Slope</span><span class="pkt-v">{res["flux_grad"]:+.2e} W/m²/m</span></div>
+                    <div class="pkt-row"><span class="pkt-k">Significance</span><span class="pkt-v">{res["sci_tag"]}</span></div>
+                    <div class="pkt-row"><span class="pkt-k">AI Output / Latency</span><span class="pkt-v">{res["ai_state"]} ({res["conf"]:.1f}% | {res["inference_ms"]} ms)</span></div>
+                    <div class="pkt-row"><span class="pkt-k">Packet Footprint</span><span class="pkt-v">{res["compressed_bytes"]} B (from {res["raw_bytes"]:,} B)</span></div>
+                </div>
+                <div class="pkt-feed">
+                    {"".join(feed_lines)}
+                </div>
+            </div>
+        """, unsafe_allow_html=True)
 
     # 05 // Event Log
     st.markdown('<div class="ops-section-hdr">05 // Mission Event Log</div>', unsafe_allow_html=True)
