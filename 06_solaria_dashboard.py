@@ -536,7 +536,6 @@ def render_mission_console():
             })
             st.session_state.event_log = st.session_state.event_log[-8:]
 
-        # Reset one-shot simulated pass after flushing so the button behaves cleanly
         st.session_state.sim_pass_active = False
 
     if "packet_stream" not in st.session_state:
@@ -855,9 +854,9 @@ def render_mission_console():
                 const zEci = SMA * (Math.sin(u) * Math.sin(INC));
 
                 const gmst = ((280.46061837 + 360.98564736629 * daysJ2000) % 360.0) * Math.PI / 180;
-                const xEcef = Math.cos(gmst) * xEci + Math.sin(gmst) * yEci;
-                const yEcef = -Math.sin(gmst) * xEci + Math.cos(gmst) * yEci;
-                const zEcef = zEci;
+                const xEcef = Math.cos(gmst) * xEci + Math.sin(gmst) * y_eci;
+                const yEcef = -Math.sin(gmst) * x_eci + Math.cos(gmst) * y_eci;
+                const zEcef = z_eci;
 
                 const rXy = Math.hypot(xEcef, yEcef);
                 const lat = Math.atan2(zEcef, rXy) * 180 / Math.PI;
@@ -948,20 +947,33 @@ def render_mission_console():
                 globeCtx.beginPath(); globeCtx.arc(cx, cy, r, 0, Math.PI * 2); globeCtx.fill();
                 globeCtx.strokeStyle = 'rgba(145, 175, 200, 0.42)'; globeCtx.lineWidth = 1.2; globeCtx.stroke();
 
+                globeCtx.save();
+                globeCtx.beginPath();
+                globeCtx.arc(cx, cy, r, 0, Math.PI * 2);
+                globeCtx.clip();
+
                 for (const ring of worldRings) {{
                     let prev = null;
+                    let hasVisible = false;
                     globeCtx.beginPath();
                     for (let i = 0; i < ring.length; i++) {{
                         const [lon, lat] = ring[i];
                         const pt = project3D(lat, lon, cur.lat, cur.lon, cx, cy, r, 1.0);
-                        if (pt.visible) {{
-                            if (!prev || !prev.visible || Math.hypot(pt.x - prev.x, pt.y - prev.y) > r * 0.45) globeCtx.moveTo(pt.x, pt.y);
-                            else globeCtx.lineTo(pt.x, pt.y);
-                        }}
+                        if (pt.visible) hasVisible = true;
+                        if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > r * 0.45) globeCtx.moveTo(pt.x, pt.y);
+                        else globeCtx.lineTo(pt.x, pt.y);
                         prev = pt;
                     }}
-                    globeCtx.strokeStyle = 'rgba(200, 222, 212, 0.78)'; globeCtx.lineWidth = 1.1; globeCtx.stroke();
+                    if (hasVisible) {{
+                        globeCtx.closePath();
+                        globeCtx.fillStyle = 'rgba(72, 98, 86, 0.52)';
+                        globeCtx.fill();
+                        globeCtx.strokeStyle = 'rgba(205, 224, 214, 0.80)';
+                        globeCtx.lineWidth = 1.05;
+                        globeCtx.stroke();
+                    }}
                 }}
+                globeCtx.restore();
 
                 let prevArc = null;
                 for (let dt = -1500; dt <= 1500; dt += 30) {{
