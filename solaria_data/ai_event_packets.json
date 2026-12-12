@@ -1,0 +1,302 @@
+[
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-001",
+    "timestamp": "2024-05-12 23:10:00",
+    "ai_predicted_major_flare": false,
+    "predicted_class_group": "C-Class",
+    "actual_peak_flux_w_m2": 1.001e-05,
+    "ai_confidence": 0.98,
+    "transmission_priority": "low"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-002",
+    "timestamp": "2024-05-10 14:11:00",
+    "ai_predicted_major_flare": true,
+    "predicted_class_group": "M/X-Class",
+    "actual_peak_flux_w_m2": 5.969e-05,
+    "ai_confidence": 1.0,
+    "transmission_priority": "high"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-003",
+    "timestamp": "2024-05-10 03:29:00",
+    "ai_predicted_major_flare": true,
+    "predicted_class_group": "M/X-Class",
+    "actual_peak_flux_w_m2": 1.451e-05,
+    "ai_confidence": 0.94,
+    "transmission_priority": "high"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-004",
+    "timestamp": "2024-05-14 20:01:00",
+    "ai_predicted_major_flare": true,
+    "predicted_class_group": "M/X-Class",
+    "actual_peak_flux_w_m2": 1.288e-05,
+    "ai_confidence": 0.989,
+    "transmission_priority": "high"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-005",
+    "timestamp": "2024-05-11 19:01:00",
+    "ai_predicted_major_flare": false,
+    "predicted_class_group": "C-Class",
+    "actual_peak_flux_w_m2": 6.67e-06,
+    "ai_confidence": 0.991,
+    "transmission_priority": "low"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-006",
+    "timestamp": "2024-05-11 04:20:00",
+    "ai_predicted_major_flare": true,
+    "predicted_class_group": "M/X-Class",
+    "actual_peak_flux_w_m2": 1.003e-05,
+    "ai_confidence": 0.809,
+    "transmission_priority": "high"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-007",
+    "timestamp": "2024-05-13 00:09:00",
+    "ai_predicted_major_flare": false,
+    "predicted_class_group": "C-Class",
+    "actual_peak_flux_w_m2": 6.46e-06,
+    "ai_confidence": 0.991,
+    "transmission_priority": "low"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-008",
+    "timestamp": "2024-05-10 05:30:00",
+    "ai_predicted_major_flare": false,
+    "predicted_class_group": "C-Class",
+    "actual_peak_flux_w_m2": 7.37e-06,
+    "ai_confidence": 0.991,
+    "transmission_priority": "low"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-009",
+    "timestamp": "2024-05-11 12:59:00",
+    "ai_predicted_major_flare": true,
+    "predicted_class_group": "M/X-Class",
+    "actual_peak_flux_w_m2": 2.03e-05,
+    "ai_confidence": 1.0,
+    "transmission_priority": "high"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-010",
+    "timestamp": "2024-05-10 08:19:00",
+    "ai_predicted_major_flare": true,
+    "predicted_class_group": "M/X-Class",
+    "actual_peak_flux_w_m2": 3.358e-05,
+    "ai_confidence": 1.0,
+    "transmission_priority": "high"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-011",
+    "timestamp": "2024-05-13 15:25:00",
+    "ai_predicted_major_flare": false,
+    "predicted_class_group": "C-Class",
+    "actual_peak_flux_w_m2": 8.82e-06,
+    "ai_confidence": 0.991,
+    "transmission_priority": "low"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-012",
+    "timestamp": "2024-05-11 05:26:00",
+    "ai_predicted_major_flare": true,
+    "predicted_class_group": "M/X-Class",
+    "actual_peak_flux_w_m2": 1.133e-05,
+    "ai_confidence": 0.989,
+    "transmission_priority": "high"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-013",
+    "timestamp": "2024-05-11 10:18:00",
+    "ai_predicted_major_flare": true,
+    "predicted_class_group": "M/X-Class",
+    "actual_peak_flux_w_m2": 3.113e-05,
+    "ai_confidence": 1.0,
+    "transmission_priority": "high"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-014",
+    "timestamp": "2024-05-12 11:34:00",
+    "ai_predicted_major_flare": false,
+    "predicted_class_group": "C-Class",
+    "actual_peak_flux_w_m2": 7.06e-06,
+    "ai_confidence": 0.991,
+    "transmission_priority": "low"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-015",
+    "timestamp": "2024-05-10 11:46:00",
+    "ai_predicted_major_flare": true,
+    "predicted_class_group": "M/X-Class",
+    "actual_peak_flux_w_m2": 1.032e-05,
+    "ai_confidence": 0.809,
+    "transmission_priority": "high"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-016",
+    "timestamp": "2024-05-13 17:47:00",
+    "ai_predicted_major_flare": true,
+    "predicted_class_group": "M/X-Class",
+    "actual_peak_flux_w_m2": 1.078e-05,
+    "ai_confidence": 0.989,
+    "transmission_priority": "high"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-017",
+    "timestamp": "2024-05-14 05:29:00",
+    "ai_predicted_major_flare": false,
+    "predicted_class_group": "C-Class",
+    "actual_peak_flux_w_m2": 6.86e-06,
+    "ai_confidence": 0.971,
+    "transmission_priority": "low"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-018",
+    "timestamp": "2024-05-12 18:11:00",
+    "ai_predicted_major_flare": false,
+    "predicted_class_group": "C-Class",
+    "actual_peak_flux_w_m2": 7.61e-06,
+    "ai_confidence": 0.971,
+    "transmission_priority": "low"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-019",
+    "timestamp": "2024-05-12 05:52:00",
+    "ai_predicted_major_flare": true,
+    "predicted_class_group": "M/X-Class",
+    "actual_peak_flux_w_m2": 2.421e-05,
+    "ai_confidence": 0.98,
+    "transmission_priority": "high"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-020",
+    "timestamp": "2024-05-14 17:38:00",
+    "ai_predicted_major_flare": true,
+    "predicted_class_group": "M/X-Class",
+    "actual_peak_flux_w_m2": 4.473e-05,
+    "ai_confidence": 1.0,
+    "transmission_priority": "high"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-021",
+    "timestamp": "2024-05-14 08:27:00",
+    "ai_predicted_major_flare": false,
+    "predicted_class_group": "C-Class",
+    "actual_peak_flux_w_m2": 8.21e-06,
+    "ai_confidence": 0.911,
+    "transmission_priority": "low"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-022",
+    "timestamp": "2024-05-12 23:39:00",
+    "ai_predicted_major_flare": false,
+    "predicted_class_group": "C-Class",
+    "actual_peak_flux_w_m2": 9.55e-06,
+    "ai_confidence": 0.94,
+    "transmission_priority": "low"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-023",
+    "timestamp": "2024-05-10 22:47:00",
+    "ai_predicted_major_flare": true,
+    "predicted_class_group": "M/X-Class",
+    "actual_peak_flux_w_m2": 1.355e-05,
+    "ai_confidence": 0.98,
+    "transmission_priority": "high"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-024",
+    "timestamp": "2024-05-12 03:06:00",
+    "ai_predicted_major_flare": false,
+    "predicted_class_group": "C-Class",
+    "actual_peak_flux_w_m2": 8.81e-06,
+    "ai_confidence": 0.611,
+    "transmission_priority": "low"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-025",
+    "timestamp": "2024-05-11 10:56:00",
+    "ai_predicted_major_flare": true,
+    "predicted_class_group": "M/X-Class",
+    "actual_peak_flux_w_m2": 1.646e-05,
+    "ai_confidence": 1.0,
+    "transmission_priority": "high"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-026",
+    "timestamp": "2024-05-12 16:26:00",
+    "ai_predicted_major_flare": true,
+    "predicted_class_group": "M/X-Class",
+    "actual_peak_flux_w_m2": 0.00010087,
+    "ai_confidence": 1.0,
+    "transmission_priority": "high"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-027",
+    "timestamp": "2024-05-13 04:03:00",
+    "ai_predicted_major_flare": false,
+    "predicted_class_group": "C-Class",
+    "actual_peak_flux_w_m2": 5.12e-06,
+    "ai_confidence": 0.991,
+    "transmission_priority": "low"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-028",
+    "timestamp": "2024-05-11 05:50:00",
+    "ai_predicted_major_flare": true,
+    "predicted_class_group": "M/X-Class",
+    "actual_peak_flux_w_m2": 1.128e-05,
+    "ai_confidence": 0.989,
+    "transmission_priority": "high"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-029",
+    "timestamp": "2024-05-10 17:39:00",
+    "ai_predicted_major_flare": true,
+    "predicted_class_group": "M/X-Class",
+    "actual_peak_flux_w_m2": 1.241e-05,
+    "ai_confidence": 0.989,
+    "transmission_priority": "high"
+  },
+  {
+    "mission": "SOLARIA",
+    "event_id": "SOL-AI-030",
+    "timestamp": "2024-05-11 21:58:00",
+    "ai_predicted_major_flare": false,
+    "predicted_class_group": "C-Class",
+    "actual_peak_flux_w_m2": 7.89e-06,
+    "ai_confidence": 0.991,
+    "transmission_priority": "low"
+  }
+]

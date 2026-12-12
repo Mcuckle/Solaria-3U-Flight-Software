@@ -1,0 +1,20 @@
+====================================================================
+SOLARIA 3U CUBESAT — ONBOARD SPACE WEATHER TELEMETRY REPORT
+====================================================================
+Report Generated:   2026-12-12 06:09:08 UTC
+Latest Observation: 2026-12-12 06:06 UTC
+Telemetry Cycle:    #1
+
+CURRENT SOLAR STATUS
+--------------------
+Measured X-Ray Flux:  5.923e-07 W/m²  (NOAA Class: B5.9)
+Operational Status:   NOMINAL — Quiet Solar Background
+AI Classification:    BACKGROUND / MINOR (B/C)
+AI Confidence Score:  93.4%
+Downlink Priority:    LOW (Compressed Telemetry Only)
+
+ADELAIDE GROUND STATION PACKET SUMMARY
+--------------------------------------
+Raw 3-Hr Buffer Size: 2,880 bytes
+Compressed AI Packet: 312 bytes (90.2% bandwidth saved)
+====================================================================
