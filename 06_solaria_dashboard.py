@@ -768,6 +768,7 @@ def render_mission_console():
             const GS_ALT = {GS_ALT_KM};
             const IS_ALERT = {alert_js};
             const FORCE_DL = {force_dl_js};
+            const SAT_FILL = IS_ALERT ? '#ff4d4d' : '#ffbe2e';
 
             const N_KEP = Math.sqrt(MU / Math.pow(SMA, 3));
             const RAAN_DOT = -1.5 * N_KEP * J2_C * Math.pow(R_EARTH / SMA, 2) * Math.cos(INC);
@@ -855,8 +856,8 @@ def render_mission_console():
 
                 const gmst = ((280.46061837 + 360.98564736629 * daysJ2000) % 360.0) * Math.PI / 180;
                 const xEcef = Math.cos(gmst) * xEci + Math.sin(gmst) * yEci;
-                const yEcef = -Math.sin(gmst) * xEci + Math.cos(gmst) * yEci;
-                const zEcef = zEci;
+                const yEcef = -Math.sin(gmst) * xEci + Math.cos(gmst) * y_eci;
+                const zEcef = z_eci;
 
                 const rXy = Math.hypot(xEcef, yEcef);
                 const lat = Math.atan2(zEcef, rXy) * 180 / Math.PI;
@@ -923,6 +924,24 @@ def render_mission_console():
                 }}
             }}
 
+            function drawSatMarker(ctx, x, y, radius) {{
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(x, y, radius + 2.2, 0, Math.PI * 2);
+                ctx.strokeStyle = 'rgba(12, 17, 24, 0.85)';
+                ctx.lineWidth = 2.0;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(x, y, radius, 0, Math.PI * 2);
+                ctx.fillStyle = SAT_FILL;
+                ctx.fill();
+                ctx.lineWidth = 1.6;
+                ctx.strokeStyle = '#ffffff';
+                ctx.stroke();
+                ctx.restore();
+            }}
+
             function project3D(latDeg, lonDeg, centerLatDeg, centerLonDeg, cx, cy, r, altScale) {{
                 const lat = latDeg * Math.PI / 180, lon = lonDeg * Math.PI / 180;
                 const lat0 = centerLatDeg * Math.PI / 180, lon0 = centerLonDeg * Math.PI / 180;
@@ -980,7 +999,7 @@ def render_mission_console():
                     const p = satStateAt(nowSec + dt);
                     const pt = project3D(p.lat, p.lon, cur.lat, cur.lon, cx, cy, r, 1.05);
                     if (prevArc && Math.hypot(pt.x - prevArc.x, pt.y - prevArc.y) < r * 0.6) {{
-                        globeCtx.strokeStyle = dt <= 0 ? 'rgba(120, 205, 235, 0.78)' : (IS_ALERT ? 'rgba(225, 115, 115, 0.88)' : 'rgba(218, 205, 92, 0.85)');
+                        globeCtx.strokeStyle = dt <= 0 ? 'rgba(120, 205, 235, 0.78)' : (IS_ALERT ? 'rgba(255, 95, 95, 0.90)' : 'rgba(255, 214, 82, 0.90)');
                         globeCtx.lineWidth = 1.5;
                         globeCtx.beginPath(); globeCtx.moveTo(prevArc.x, prevArc.y); globeCtx.lineTo(pt.x, pt.y); globeCtx.stroke();
                     }}
@@ -997,9 +1016,7 @@ def render_mission_console():
                 }}
 
                 const satPt = project3D(cur.lat, cur.lon, cur.lat, cur.lon, cx, cy, r, 1.06);
-                globeCtx.fillStyle = IS_ALERT ? '#d96b6b' : '#7fb08a';
-                globeCtx.beginPath(); globeCtx.arc(satPt.x, satPt.y, 5.5, 0, Math.PI * 2); globeCtx.fill();
-                globeCtx.strokeStyle = '#ffffff'; globeCtx.lineWidth = 1.4; globeCtx.stroke();
+                drawSatMarker(globeCtx, satPt.x, satPt.y, 6.0);
             }}
 
             function draw() {{
@@ -1027,7 +1044,7 @@ def render_mission_console():
                     const activePass = cur.inAos || FORCE_DL;
 
                     draw2DTrack(-PERIOD_S * 1.0, 0, 30, 'rgba(120, 205, 235, 0.75)', 1.45, nowSec);
-                    draw2DTrack(0, PERIOD_S * 1.0, 30, IS_ALERT ? 'rgba(225, 115, 115, 0.90)' : 'rgba(218, 205, 92, 0.88)', 1.55, nowSec);
+                    draw2DTrack(0, PERIOD_S * 1.0, 30, IS_ALERT ? 'rgba(255, 95, 95, 0.90)' : 'rgba(255, 214, 82, 0.90)', 1.55, nowSec);
                     drawSphericalFootprint(MIN_EL);
 
                     const gsX = lonToX(GS_LON), gsY = latToY(GS_LAT);
@@ -1038,9 +1055,7 @@ def render_mission_console():
                     mapCtx.closePath(); mapCtx.fill();
 
                     const satX = lonToX(cur.lon), satY = latToY(cur.lat);
-                    mapCtx.fillStyle = IS_ALERT ? '#d96b6b' : '#7fb08a';
-                    mapCtx.beginPath(); mapCtx.arc(satX, satY, 5.5, 0, Math.PI * 2); mapCtx.fill();
-                    mapCtx.strokeStyle = '#ffffff'; mapCtx.lineWidth = 1.3; mapCtx.stroke();
+                    drawSatMarker(mapCtx, satX, satY, 6.0);
 
                     const latStr = (cur.lat >= 0 ? '+' : '') + cur.lat.toFixed(1) + '°';
                     const lonStr = (cur.lon >= 0 ? '+' : '') + cur.lon.toFixed(1) + '°';
