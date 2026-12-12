@@ -10,7 +10,7 @@ import streamlit.components.v1 as components
 from sklearn.ensemble import RandomForestClassifier
 
 st.set_page_config(
-    page_title="SOLARIA-3U // Ground Control Telemetry",
+    page_title="SOLARIA-3U // RSOC Ground Control Telemetry",
     layout="wide"
 )
 
@@ -174,22 +174,20 @@ def classify_flux_level(val: float):
 
 
 def compute_sso_ephemeris(now_utc: pd.Timestamp):
-    """Compute instantaneous 550 km Dawn-Dusk SSO sub-satellite position & Adelaide slant range."""
-    # 550 km circular SSO: period = 95.65 min (5739 s), inclination = 97.6 deg
+    """Compute instantaneous 550 km Dawn-Dusk SSO sub-satellite position & RSOC Lot 14 slant range."""
     period_s = 5739.0
     inc_rad = math.radians(97.6)
     epoch_s = now_utc.timestamp()
     arg_lat = (2.0 * math.pi * (epoch_s % period_s)) / period_s
 
     lat_deg = math.degrees(math.asin(math.sin(inc_rad) * math.sin(arg_lat)))
-    # RAAN anchored to 06:00/18:00 LTAN Dawn-Dusk plane
     utc_hours = now_utc.hour + now_utc.minute / 60.0 + now_utc.second / 3600.0
     raan_deg = (90.0 - utc_hours * 15.0) % 360.0
     lon_node = math.degrees(math.atan2(math.cos(inc_rad) * math.sin(arg_lat), math.cos(arg_lat)))
     lon_deg = ((raan_deg + lon_node + 180.0) % 360.0) - 180.0
 
-    # Great-circle distance to Adelaide GS01 (-34.03 S, 138.60 E)
-    gs_lat, gs_lon = math.radians(-34.03), math.radians(138.60)
+    # Great-circle distance to Saber RSOC, McEwin Building, Lot Fourteen (-34.9203 S, 138.6086 E)
+    gs_lat, gs_lon = math.radians(-34.9203), math.radians(138.6086)
     s_lat, s_lon = math.radians(lat_deg), math.radians(lon_deg)
     dlat, dlon = s_lat - gs_lat, s_lon - gs_lon
     a = math.sin(dlat / 2) ** 2 + math.cos(gs_lat) * math.cos(s_lat) * math.sin(dlon / 2) ** 2
@@ -231,7 +229,8 @@ def run_onboard_pipeline(flux_arr: np.ndarray, times_arr: np.ndarray, model, sim
     packet = {
         "mission_id": "SOLARIA-3U",
         "frame_seq": frame_seq,
-        "ground_station": "ADELAIDE-GS01",
+        "ground_station": "RSOC-ADELAIDE-LOT14",
+        "ground_station_coords": {"lat": -34.9203, "lon": 138.6086},
         "sample_timestamp_utc": sample_utc,
         "data_source_provenance": {
             "reference_feed": "NOAA GOES-19 XRS (0.1-0.8 nm)",
@@ -309,7 +308,7 @@ def build_seed_timeline(df: pd.DataFrame, model) -> list[dict]:
                 "Class": f_cls,
                 "AI Output": ai_label,
                 "Priority": prio,
-                "Log Message": f"Adelaide GS01 ingesting NOAA GOES-19 reference stream ({val:.2e} W/m²)"
+                "Log Message": f"RSOC Lot 14 ingesting NOAA GOES-19 reference stream ({val:.2e} W/m²)"
             })
         else:
             if band != prev_band:
@@ -344,9 +343,9 @@ col_title, col_clock, col_demo = st.columns([3.2, 1.8, 1.0])
 with col_title:
     st.markdown(
         "<div style='font-family:monospace; font-size:1.12rem; font-weight:700; color:#eceff4; letter-spacing:0.03em;'>"
-        "SOLARIA-3U // GROUND CONTROL &amp; FLIGHT TELEMETRY</div>"
+        "SOLARIA-3U // RSOC GROUND CONTROL &amp; FLIGHT TELEMETRY</div>"
         "<div style='font-family:monospace; font-size:0.74rem; color:#7c828e; margin-top:2px;'>"
-        "550 km DAWN-DUSK SSO | ADELAIDE-GS01 (-34.03°S, 138.60°E) | NOAA GOES-19 REF -> SIM PAYLOAD"
+        "550 km DAWN-DUSK SSO | RSOC LOT 14 (-34.9203°S, 138.6086°E) | NOAA GOES-19 REF -> SIM PAYLOAD"
         "</div>",
         unsafe_allow_html=True
     )
@@ -412,7 +411,6 @@ def render_mission_console():
         st.session_state.last_sig = None
         st.session_state.last_sample_ts = res["sample_utc"]
 
-    # Log new real 1-minute NOAA telemetry frames as they arrive
     if st.session_state.last_sample_ts != res["sample_utc"] and not inject_flare:
         st.session_state.event_log.append({
             "Timestamp (UTC)": res["sample_utc"],
@@ -456,7 +454,7 @@ def render_mission_console():
     st.markdown('<div class="ops-section-hdr">01 // Ground Segment, RF Link &amp; SSO Ephemeris</div>', unsafe_allow_html=True)
     rx_label = "PRIORITY QUEUE" if is_alert else f"HEALTHY (FRAME #{st.session_state.frame_seq:04d})"
     rx_cls = "st-warn" if is_alert else "st-nom"
-    pass_label = f"AOS ACTIVE ({slant_km:,.0f} km)" if in_aos else f"ORBITAL PROPAGATION ({lat_deg:+.1f}°, {lon_deg:+.1f}°)"
+    pass_label = f"AOS ACTIVE ({slant_km:,.0f} km)" if in_aos else f"PROPAGATING ({lat_deg:+.1f}°, {lon_deg:+.1f}°)"
     pass_cls = "st-nom" if in_aos else "cell-v"
 
     st.markdown(f"""
@@ -467,7 +465,7 @@ def render_mission_console():
             </div>
             <div class="cell">
                 <div class="cell-k">Ground Station / Pass</div>
-                <div class="cell-v {pass_cls}">ADELAIDE | {pass_label}</div>
+                <div class="cell-v {pass_cls}">RSOC LOT 14 | {pass_label}</div>
             </div>
             <div class="cell">
                 <div class="cell-k">Packet Reception</div>
@@ -532,7 +530,7 @@ def render_mission_console():
     # Status Line
     bar_cls = "ops-bar ops-bar-alert" if is_alert else "ops-bar"
     status_txt = (
-        f"ALERT // {res['f_class']} EVENT DETECTED — HIGH-PRIORITY ADELAIDE PASS QUEUED"
+        f"ALERT // {res['f_class']} EVENT DETECTED — HIGH-PRIORITY RSOC LOT 14 PASS QUEUED"
         if is_alert else "NOMINAL // AUTONOMOUS ONBOARD MONITORING ACTIVE"
     )
     prov_txt = (
