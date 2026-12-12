@@ -157,7 +157,7 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-# 550 km J2 Dawn-Dusk SSO & RSOC Adelaide Lot 14 ground station
+# Ground station: RSOC Adelaide Lot 14 (-34.9203°S, 138.6086°E, 7° elevation mask)
 R_EARTH_KM = 6378.137
 ALT_KM = 550.0
 SMA_KM = R_EARTH_KM + ALT_KM
@@ -168,6 +168,13 @@ MIN_ELEV_DEG = 7.0
 GS_LAT_DEG = -34.9203
 GS_LON_DEG = 138.6086
 GS_ALT_KM = 0.05
+
+# Fallback 3LE for a ~550 km SSO object (used only if CelesTrak fetch is unavailable)
+FALLBACK_3LE = [
+    "SOLARIA-SSO-REF",
+    "1 40697U 15028A   26346.50000000  .00001520  00000-0  21450-3 0  9994",
+    "2 40697  97.5940 142.3100 0001420  88.4200 271.7100 15.05841230632189"
+]
 
 
 @st.cache_resource
@@ -208,6 +215,26 @@ def get_noaa_reference_telemetry():
     return raw.sort_values("time").tail(360)
 
 
+@st.cache_data(ttl=1800)
+def get_celestrak_sso_3le():
+    """Fetch a live 550 km SSO 3LE from CelesTrak GP API (with offline/error fallback)."""
+    try:
+        url = "https://celestrak.org/NORAD/elements/gp.php?GROUP=resource&FORMAT=3LE"
+        r = requests.get(url, timeout=10)
+        r.raise_for_status()
+        lines = [ln.strip() for ln in r.text.splitlines() if ln.strip()]
+        for i in range(len(lines) - 2):
+            if lines[i + 1].startswith("1 ") and lines[i + 2].startswith("2 "):
+                inc = float(lines[i + 2][8:16])
+                mm = float(lines[i + 2][52:63])
+                # Sun-synchronous LEO filter: ~96-99 deg inclination, ~14.5-15.6 rev/day (~550 km)
+                if 96.5 <= inc <= 99.0 and 14.6 <= mm <= 15.5:
+                    return [lines[i], lines[i + 1], lines[i + 2]], True
+    except Exception:
+        pass
+    return FALLBACK_3LE, False
+
+
 def classify_flux_level(val: float):
     if val >= 1e-4:
         return f"X{val / 1e-4:.1f}", "CRITICAL / X-CLASS", "HIGH"
@@ -218,57 +245,44 @@ def classify_flux_level(val: float):
     return f"B{min(val / 1e-7, 9.9):.1f}", "NOMINAL / QUIET SUN", "LOW"
 
 
-def sso_state_at_epoch(epoch_s: float):
+def fallback_sso_state_at_epoch(epoch_s: float):
+    """Analytical J2 SSO fallback used in Python when SGP4 runs in the browser canvas."""
     inc = math.radians(INC_DEG)
     n_kep = math.sqrt(MU_KM3_S2 / (SMA_KM ** 3))
-    raan_dot_rad_s = -1.5 * n_kep * J2 * ((R_EARTH_KM / SMA_KM) ** 2) * math.cos(inc)
-    arg_lat_dot_rad_s = n_kep * (
-        1.0 + 1.5 * J2 * ((R_EARTH_KM / SMA_KM) ** 2) * (4.0 - 5.0 * (math.sin(inc) ** 2))
-    )
-    nodal_period_s = (2.0 * math.pi) / arg_lat_dot_rad_s
+    raan_dot = -1.5 * n_kep * J2 * ((R_EARTH_KM / SMA_KM) ** 2) * math.cos(inc)
+    u_dot = n_kep * (1.0 + 1.5 * J2 * ((R_EARTH_KM / SMA_KM) ** 2) * (4.0 - 5.0 * (math.sin(inc) ** 2)))
+    period_s = (2.0 * math.pi) / u_dot
 
     dt_j2000 = epoch_s - 946728000.0
     days_j2000 = dt_j2000 / 86400.0
-    sun_lon_deg = (280.460 + 0.9856474 * days_j2000) % 360.0
-    raan0_deg = (sun_lon_deg + 90.0) % 360.0
-    raan_eci_deg = (raan0_deg + math.degrees(raan_dot_rad_s * dt_j2000)) % 360.0
-    gmst_deg = (280.46061837 + 360.98564736629 * days_j2000) % 360.0
-
-    u = (arg_lat_dot_rad_s * dt_j2000) % (2.0 * math.pi)
-    raan_eci = math.radians(raan_eci_deg)
+    raan0_deg = ((280.460 + 0.9856474 * days_j2000) + 90.0) % 360.0
+    raan_eci = math.radians(raan0_deg) + raan_dot * dt_j2000
+    u = (u_dot * dt_j2000) % (2.0 * math.pi)
 
     x_eci = SMA_KM * (math.cos(raan_eci) * math.cos(u) - math.sin(raan_eci) * math.sin(u) * math.cos(inc))
     y_eci = SMA_KM * (math.sin(raan_eci) * math.cos(u) + math.cos(raan_eci) * math.sin(u) * math.cos(inc))
     z_eci = SMA_KM * (math.sin(u) * math.sin(inc))
 
-    gmst = math.radians(gmst_deg)
+    gmst = math.radians((280.46061837 + 360.98564736629 * days_j2000) % 360.0)
     x_ecef = math.cos(gmst) * x_eci + math.sin(gmst) * y_eci
     y_ecef = -math.sin(gmst) * x_eci + math.cos(gmst) * y_eci
     z_ecef = z_eci
 
-    r_xy = math.hypot(x_ecef, y_ecef)
-    lat_deg = math.degrees(math.atan2(z_ecef, r_xy))
+    lat_deg = math.degrees(math.atan2(z_ecef, math.hypot(x_ecef, y_ecef)))
     lon_deg = ((math.degrees(math.atan2(y_ecef, x_ecef)) + 180.0) % 360.0) - 180.0
 
-    gs_lat = math.radians(GS_LAT_DEG)
-    gs_lon = math.radians(GS_LON_DEG)
+    gs_lat, gs_lon = math.radians(GS_LAT_DEG), math.radians(GS_LON_DEG)
     gs_r = R_EARTH_KM + GS_ALT_KM
-    gs_x = gs_r * math.cos(gs_lat) * math.cos(gs_lon)
-    gs_y = gs_r * math.cos(gs_lat) * math.sin(gs_lon)
-    gs_z = gs_r * math.sin(gs_lat)
-
-    dx, dy, dz = x_ecef - gs_x, y_ecef - gs_y, z_ecef - gs_z
+    dx = x_ecef - gs_r * math.cos(gs_lat) * math.cos(gs_lon)
+    dy = y_ecef - gs_r * math.cos(gs_lat) * math.sin(gs_lon)
+    dz = z_ecef - gs_r * math.sin(gs_lat)
     slant_km = math.sqrt(dx * dx + dy * dy + dz * dz)
 
     east = -math.sin(gs_lon) * dx + math.cos(gs_lon) * dy
     north = -math.sin(gs_lat) * math.cos(gs_lon) * dx - math.sin(gs_lat) * math.sin(gs_lon) * dy + math.cos(gs_lat) * dz
     up = math.cos(gs_lat) * math.cos(gs_lon) * dx + math.cos(gs_lat) * math.sin(gs_lon) * dy + math.sin(gs_lat) * dz
-
     elev_deg = math.degrees(math.atan2(up, math.hypot(east, north)))
-    az_deg = math.degrees(math.atan2(east, north)) % 360.0
-    in_aos = elev_deg >= MIN_ELEV_DEG
-
-    return lat_deg, lon_deg, slant_km, elev_deg, az_deg, in_aos, nodal_period_s
+    return lat_deg, lon_deg, slant_km, elev_deg, elev_deg >= MIN_ELEV_DEG, period_s
 
 
 def run_onboard_pipeline(flux_arr: np.ndarray, times_arr: np.ndarray, model, simulated_injection: bool, frame_seq: int):
@@ -395,6 +409,10 @@ def build_seed_timeline(df: pd.DataFrame, model) -> list[dict]:
 
 
 ai_model = load_trained_ai()
+tle_3le, is_live_tle = get_celestrak_sso_3le()
+tle_name, tle_l1, tle_l2 = tle_3le[0], tle_3le[1], tle_3le[2]
+tle_inc_str = tle_l2[8:16].strip()
+tle_mm_str = tle_l2[52:63].strip()
 
 # Header + 1 Hz UTC/Adelaide Clock + Controls
 col_title, col_clock, col_demo = st.columns([3.0, 2.0, 1.0])
@@ -402,8 +420,8 @@ with col_title:
     st.markdown(
         "<div style='font-family:monospace; font-size:1.12rem; font-weight:700; color:#eceff4; letter-spacing:0.03em;'>"
         "SOLARIA-3U // RSOC GROUND CONTROL</div>"
-        "<div style='font-family:monospace; font-size:0.74rem; color:#7c828e; margin-top:2px;'>"
-        "550 km J2 SSO (97.6°) &bull; RSOC Adelaide (-34.9203°S, 138.6086°E, 7° mask)"
+        f"<div style='font-family:monospace; font-size:0.74rem; color:#7c828e; margin-top:2px;'>"
+        f"SGP4 SSO ({tle_name} &bull; {tle_inc_str}° &bull; {tle_mm_str} rev/d) &bull; RSOC Adelaide (-34.9203°S, 138.6086°E, 7° mask)"
         "</div>",
         unsafe_allow_html=True
     )
@@ -459,7 +477,7 @@ def render_mission_console():
     st.session_state.frame_seq += 1
 
     now_utc = pd.Timestamp.now(tz="UTC")
-    lat_deg, lon_deg, slant_km, elev_deg, az_deg, in_aos, period_s = sso_state_at_epoch(now_utc.timestamp())
+    lat_deg, lon_deg, slant_km, elev_deg, in_aos, period_s = fallback_sso_state_at_epoch(now_utc.timestamp())
     link_active = in_aos or force_downlink
 
     base_df = get_noaa_reference_telemetry().copy()
@@ -595,6 +613,7 @@ def render_mission_console():
         if link_active else f"QUEUED ({buffered_count} PKT / {buffered_bytes} B)"
     )
     queue_cls = "st-nom" if link_active else ("st-warn" if is_alert else "cell-v")
+    ephem_src = "CELESTRAK LIVE SGP4" if is_live_tle else "FALLBACK SGP4"
 
     st.markdown(f"""
         <div class="strip-3">
@@ -603,7 +622,7 @@ def render_mission_console():
                 <div class="cell-v {pass_cls}">{pass_label}</div>
             </div>
             <div class="cell">
-                <div class="cell-k">Store &amp; Forward</div>
+                <div class="cell-k">Store &amp; Forward ({ephem_src})</div>
                 <div class="cell-v {queue_cls}">{queue_label}</div>
             </div>
             <div class="cell">
@@ -709,10 +728,15 @@ def render_mission_console():
             </div>
         """, unsafe_allow_html=True)
 
-    # 05 // 2D Ground Track + 3D Globe
-    st.markdown('<div class="ops-section-hdr">05 // J2 SSO Ground Track &amp; 3D Globe</div>', unsafe_allow_html=True)
+    # 05 // SGP4 Ground Track + 3D Globe (with spherical-Earth Adelaide visibility footprint)
+    st.markdown('<div class="ops-section-hdr">05 // SGP4 SSO Ground Track &amp; 3D Globe</div>', unsafe_allow_html=True)
     alert_js = "true" if is_alert else "false"
     force_dl_js = "true" if force_downlink else "false"
+    live_tle_js = "true" if is_live_tle else "false"
+    tle_l1_json = json.dumps(tle_l1)
+    tle_l2_json = json.dumps(tle_l2)
+    tle_name_json = json.dumps(tle_name)
+
     components.html(f"""
         <div id="geo_bar" style="
             background:#0d1218; border:1px solid #252830; border-radius:2px; padding:8px 10px;
@@ -733,6 +757,7 @@ def render_mission_console():
         </div>
 
         <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+        <script src="https://cdn.jsdelivr.net/npm/satellite.js@5.0.0/dist/satellite.min.js"></script>
         <script>
             const mapCanvas = document.getElementById('map_canvas');
             const mapCtx = mapCanvas.getContext('2d');
@@ -742,21 +767,26 @@ def render_mission_console():
             const passEl = document.getElementById('gtrack_pass');
 
             const R_EARTH = {R_EARTH_KM};
-            const SMA = {SMA_KM};
-            const INC = {INC_DEG} * Math.PI / 180;
-            const MU = {MU_KM3_S2};
-            const J2_C = {J2};
             const MIN_EL = {MIN_ELEV_DEG};
             const GS_LAT = {GS_LAT_DEG};
             const GS_LON = {GS_LON_DEG};
             const GS_ALT = {GS_ALT_KM};
             const IS_ALERT = {alert_js};
             const FORCE_DL = {force_dl_js};
+            const IS_LIVE_TLE = {live_tle_js};
+            const TLE_NAME = {tle_name_json};
+            const TLE_L1 = {tle_l1_json};
+            const TLE_L2 = {tle_l2_json};
 
-            const N_KEP = Math.sqrt(MU / Math.pow(SMA, 3));
-            const RAAN_DOT = -1.5 * N_KEP * J2_C * Math.pow(R_EARTH / SMA, 2) * Math.cos(INC);
-            const U_DOT = N_KEP * (1.0 + 1.5 * J2_C * Math.pow(R_EARTH / SMA, 2) * (4.0 - 5.0 * Math.pow(Math.sin(INC), 2)));
-            const PERIOD_S = (2.0 * Math.PI) / U_DOT;
+            const HAS_SATJS = (typeof satellite !== 'undefined');
+            const satrec = HAS_SATJS ? satellite.twoline2satrec(TLE_L1, TLE_L2) : null;
+            const PERIOD_S = (satrec && satrec.no) ? ((2 * Math.PI) / satrec.no) * 60.0 : 5735.0;
+
+            const observerGd = HAS_SATJS ? {{
+                latitude: satellite.degreesToRadians(GS_LAT),
+                longitude: satellite.degreesToRadians(GS_LON),
+                height: GS_ALT
+            }} : null;
 
             const FALLBACK_RINGS = [
                 [[114.1,-22.0],[115.2,-20.8],[117.1,-20.5],[119.2,-20.2],[121.4,-18.8],[122.3,-17.9],[123.5,-16.5],[124.8,-15.3],[126.2,-14.1],[127.8,-14.3],[129.0,-14.8],[130.3,-12.5],[131.3,-11.4],[132.8,-11.7],[134.8,-12.1],[136.3,-12.3],[136.9,-13.9],[136.1,-15.4],[137.4,-16.6],[139.2,-17.4],[140.8,-17.5],[141.6,-16.3],[141.5,-14.2],[141.8,-12.4],[142.5,-10.7],[143.3,-12.1],[144.8,-14.2],[145.6,-15.8],[146.3,-18.0],[148.2,-19.8],[149.6,-21.4],[151.2,-23.4],[152.8,-25.5],[153.5,-28.0],[153.1,-30.8],[151.8,-33.2],[150.8,-35.2],[149.9,-37.4],[148.2,-38.5],[146.2,-38.6],[144.4,-38.3],[142.4,-38.5],[140.2,-38.0],[138.6,-35.6],[137.8,-35.1],[137.3,-34.2],[136.1,-34.9],[135.2,-33.6],[133.5,-32.2],[131.4,-31.6],[129.0,-31.8],[126.2,-32.4],[123.6,-33.9],[121.2,-34.0],[118.4,-35.0],[116.1,-34.5],[115.1,-33.5],[115.6,-31.5],[114.6,-28.8],[113.6,-26.1],[114.1,-22.0]],
@@ -827,41 +857,55 @@ def render_mission_console():
             function latToY(lat) {{ return ((90 - lat) / 180) * mapH; }}
 
             function satStateAt(epochSec) {{
-                const dtJ2000 = epochSec - 946728000.0;
-                const daysJ2000 = dtJ2000 / 86400.0;
-                const sunLonDeg = (280.460 + 0.9856474 * daysJ2000) % 360.0;
-                const raan0Deg = (sunLonDeg + 90.0) % 360.0;
-                const raanEci = (raan0Deg * Math.PI / 180) + RAAN_DOT * dtJ2000;
-                const u = (U_DOT * dtJ2000) % (2.0 * Math.PI);
+                const dt = new Date(epochSec * 1000);
+                if (HAS_SATJS && satrec) {{
+                    const pv = satellite.propagate(satrec, dt);
+                    if (pv && pv.position) {{
+                        const gmst = satellite.gstime(dt);
+                        const gd = satellite.eciToGeodetic(pv.position, gmst);
+                        const posEcf = satellite.eciToEcf(pv.position, gmst);
+                        const look = satellite.ecfToLookAngles(observerGd, posEcf);
+                        const lat = satellite.degreesLat(gd.latitude);
+                        const lon = ((satellite.degreesLong(gd.longitude) + 180) % 360 + 360) % 360 - 180;
+                        const elevDeg = look.elevation * 180 / Math.PI;
+                        const altKm = gd.height;
+                        return {{ lat: lat, lon: lon, altKm: altKm, slantKm: look.rangeSat, elevDeg: elevDeg, inAos: elevDeg >= MIN_EL }};
+                    }}
+                }}
+                return {{ lat: 0, lon: 0, altKm: 550, slantKm: 4000, elevDeg: -30, inAos: false }};
+            }}
 
-                const xEci = SMA * (Math.cos(raanEci) * Math.cos(u) - Math.sin(raanEci) * Math.sin(u) * Math.cos(INC));
-                const yEci = SMA * (Math.sin(raanEci) * Math.cos(u) + Math.cos(raanEci) * Math.sin(u) * Math.cos(INC));
-                const zEci = SMA * (Math.sin(u) * Math.sin(INC));
+            function drawSphericalFootprint(altKm, minElDeg) {{
+                const rSat = R_EARTH + Math.max(200, altKm);
+                const elRad = minElDeg * Math.PI / 180;
+                const cosArg = Math.min(1, (R_EARTH / rSat) * Math.cos(elRad));
+                const psi = Math.acos(cosArg) - elRad;
 
-                const gmst = ((280.46061837 + 360.98564736629 * daysJ2000) % 360.0) * Math.PI / 180;
-                const xEcef = Math.cos(gmst) * xEci + Math.sin(gmst) * yEci;
-                const yEcef = -Math.sin(gmst) * xEci + Math.cos(gmst) * yEci;
-                const zEcef = zEci;
+                const lat1 = GS_LAT * Math.PI / 180;
+                const lon1 = GS_LON * Math.PI / 180;
 
-                const rXy = Math.hypot(xEcef, yEcef);
-                const lat = Math.atan2(zEcef, rXy) * 180 / Math.PI;
-                const lon = (((Math.atan2(yEcef, xEcef) * 180 / Math.PI + 180) % 360) + 360) % 360 - 180;
+                mapCtx.save();
+                mapCtx.setLineDash([3, 3]);
+                mapCtx.strokeStyle = 'rgba(190, 208, 224, 0.62)';
+                mapCtx.lineWidth = 1.2;
 
-                const gsLat = GS_LAT * Math.PI / 180;
-                const gsLon = GS_LON * Math.PI / 180;
-                const gsR = R_EARTH + GS_ALT;
-                const gsX = gsR * Math.cos(gsLat) * Math.cos(gsLon);
-                const gsY = gsR * Math.cos(gsLat) * Math.sin(gsLon);
-                const gsZ = gsR * Math.sin(gsLat);
-
-                const dx = xEcef - gsX, dy = yEcef - gsY, dz = zEcef - gsZ;
-                const slantKm = Math.hypot(dx, dy, dz);
-                const east = -Math.sin(gsLon) * dx + Math.cos(gsLon) * dy;
-                const north = -Math.sin(gsLat) * Math.cos(gsLon) * dx - Math.sin(gsLat) * Math.sin(gsLon) * dy + Math.cos(gsLat) * dz;
-                const up = Math.cos(gsLat) * Math.cos(gsLon) * dx + Math.cos(gsLat) * Math.sin(gsLon) * dy + Math.sin(gsLat) * dz;
-
-                const elevDeg = Math.atan2(up, Math.hypot(east, north)) * 180 / Math.PI;
-                return {{ lat: lat, lon: lon, slantKm: slantKm, elevDeg: elevDeg, inAos: elevDeg >= MIN_EL }};
+                let prev = null;
+                mapCtx.beginPath();
+                for (let brgDeg = 0; brgDeg <= 360; brgDeg += 4) {{
+                    const brg = brgDeg * Math.PI / 180;
+                    const sinLat2 = Math.sin(lat1) * Math.cos(psi) + Math.cos(lat1) * Math.sin(psi) * Math.cos(brg);
+                    const lat2 = Math.asin(Math.max(-1, Math.min(1, sinLat2)));
+                    const y = Math.sin(brg) * Math.sin(psi) * Math.cos(lat1);
+                    const x = Math.cos(psi) - Math.sin(lat1) * Math.sin(lat2);
+                    const lon2 = (((lon1 + Math.atan2(y, x)) * 180 / Math.PI + 180) % 360 + 360) % 360 - 180;
+                    const px = lonToX(lon2);
+                    const py = latToY(lat2 * 180 / Math.PI);
+                    if (!prev || Math.abs(px - prev.x) > mapW * 0.45) mapCtx.moveTo(px, py);
+                    else mapCtx.lineTo(px, py);
+                    prev = {{ x: px, y: py }};
+                }}
+                mapCtx.stroke();
+                mapCtx.restore();
             }}
 
             function draw2DTrack(startDt, endDt, stepSec, color, width, nowSec) {{
@@ -870,8 +914,7 @@ def render_mission_console():
                 let prev = null;
                 for (let dt = startDt; dt <= endDt; dt += stepSec) {{
                     const p = satStateAt(nowSec + dt);
-                    const x = lonToX(p.lon);
-                    const y = latToY(p.lat);
+                    const x = lonToX(p.lon), y = latToY(p.lat);
                     if (prev && Math.abs(x - prev.x) < mapW * 0.45) {{
                         mapCtx.beginPath(); mapCtx.moveTo(prev.x, prev.y); mapCtx.lineTo(x, y); mapCtx.stroke();
                     }}
@@ -966,26 +1009,14 @@ def render_mission_console():
                     }}
 
                     const nowSec = Date.now() / 1000;
-                    draw2DTrack(-PERIOD_S * 1.0, 0, 30, 'rgba(120, 205, 235, 0.75)', 1.45, nowSec);
-                    draw2DTrack(0, PERIOD_S * 1.0, 30, IS_ALERT ? 'rgba(225, 115, 115, 0.90)' : 'rgba(218, 205, 92, 0.88)', 1.55, nowSec);
-
-                    const gsX = lonToX(GS_LON), gsY = latToY(GS_LAT);
-                    const elRad = MIN_EL * Math.PI / 180;
-                    const eta = Math.acos((R_EARTH / SMA) * Math.cos(elRad)) - elRad;
-                    const maskGroundKm = R_EARTH * eta;
-                    const rxPx = (maskGroundKm / 111.32) * (mapW / 360);
-                    const ryPx = (maskGroundKm / 110.57) * (mapH / 180);
-
                     const cur = satStateAt(nowSec);
                     const activePass = cur.inAos || FORCE_DL;
 
-                    mapCtx.save();
-                    mapCtx.setLineDash([3, 3]);
-                    mapCtx.strokeStyle = activePass ? '#7fb08a' : 'rgba(190, 208, 224, 0.55)';
-                    mapCtx.lineWidth = 1.2;
-                    mapCtx.beginPath(); mapCtx.ellipse(gsX, gsY, Math.max(10, rxPx), Math.max(8, ryPx), 0, 0, Math.PI * 2); mapCtx.stroke();
-                    mapCtx.restore();
+                    draw2DTrack(-PERIOD_S * 1.0, 0, 30, 'rgba(120, 205, 235, 0.75)', 1.45, nowSec);
+                    draw2DTrack(0, PERIOD_S * 1.0, 30, IS_ALERT ? 'rgba(225, 115, 115, 0.90)' : 'rgba(218, 205, 92, 0.88)', 1.55, nowSec);
+                    drawSphericalFootprint(cur.altKm, MIN_EL);
 
+                    const gsX = lonToX(GS_LON), gsY = latToY(GS_LAT);
                     mapCtx.fillStyle = '#eceff4';
                     mapCtx.beginPath();
                     mapCtx.moveTo(gsX, gsY - 5); mapCtx.lineTo(gsX + 5, gsY);
@@ -999,7 +1030,8 @@ def render_mission_console():
 
                     const latStr = (cur.lat >= 0 ? '+' : '') + cur.lat.toFixed(1) + '°';
                     const lonStr = (cur.lon >= 0 ? '+' : '') + cur.lon.toFixed(1) + '°';
-                    subsatEl.textContent = `SOLARIA-3U // ${{latStr}}, ${{lonStr}}`;
+                    const srcTag = IS_LIVE_TLE ? 'CelesTrak SGP4' : 'Fallback SGP4';
+                    subsatEl.textContent = `${{TLE_NAME}} // ${{latStr}}, ${{lonStr}} (${{cur.altKm.toFixed(0)}} km, ${{srcTag}})`;
                     passEl.textContent = `RSOC ADL // ${{cur.inAos ? 'AOS' : (FORCE_DL ? 'SIM RX' : 'LOS')}} | EL ${{cur.elevDeg >= 0 ? '+' : ''}}${{cur.elevDeg.toFixed(1)}}° (${{cur.slantKm.toFixed(0)}} km)`;
                     passEl.style.color = activePass ? '#7fb08a' : '#cfd4dc';
 
