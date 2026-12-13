@@ -29,6 +29,21 @@ st.markdown("""
         gap: 0.45rem;
     }
 
+    /* Equal-height simulation cards */
+    div[data-testid="stHorizontalBlock"]:has(.st-key-flare_sim_card) > div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"],
+    div[data-testid="stHorizontalBlock"]:has(.st-key-flare_sim_card) > div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"] > div,
+    div[data-testid="stHorizontalBlock"]:has(.st-key-flare_sim_card) > div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"] > div > div[data-testid="stVerticalBlockBorderWrapper"] {
+        height: 100%;
+    }
+    .st-key-flare_sim_card > div[data-testid="stVerticalBlock"],
+    .st-key-pass_sim_card > div[data-testid="stVerticalBlock"] {
+        height: 100%;
+        min-height: 112px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+    }
+
     /* Prevent accidental text selection/drag interception on control labels & buttons */
     div[data-testid="stCheckbox"],
     div[data-testid="stToggle"],
@@ -46,7 +61,7 @@ st.markdown("""
         background-color: #161920;
         color: #eceff4;
         font-family: "JetBrains Mono", "Consolas", monospace;
-        font-size: 0.78rem;
+        font-size: 0.8rem;
         height: 40px;
     }
     div[data-testid="stButton"] button:hover {
@@ -104,11 +119,11 @@ st.markdown("""
 
     .ctrl-sub-hdr {
         font-family: "JetBrains Mono", "Consolas", monospace;
-        font-size: 0.68rem;
+        font-size: 0.7rem;
         color: #8c93a0;
         text-transform: uppercase;
         letter-spacing: 0.06em;
-        margin-bottom: 4px;
+        margin-bottom: 2px;
     }
 
     .strip-3 {
@@ -455,13 +470,13 @@ ai_model = load_trained_ai()
 if "sim_pass_active" not in st.session_state:
     st.session_state.sim_pass_active = False
 
-# Row 1: Compact 2-Column Title + Live Clock Header
-col_title, col_clock = st.columns([3.4, 1.6], vertical_alignment="center")
+# Row 1: Compact Title + Larger Live UTC / Adelaide Clock Header
+col_title, col_clock = st.columns([3.1, 1.9], vertical_alignment="center")
 with col_title:
     st.markdown(
-        "<div style='font-family:\"JetBrains Mono\",Consolas,monospace; font-size:1.15rem; font-weight:700; color:#eceff4; letter-spacing:0.03em; line-height:1.25;'>"
+        "<div style='font-family:\"JetBrains Mono\",Consolas,monospace; font-size:1.2rem; font-weight:700; color:#eceff4; letter-spacing:0.03em; line-height:1.25;'>"
         "SOLARIA-3U // RSOC GROUND CONTROL</div>"
-        "<div style='font-family:\"JetBrains Mono\",Consolas,monospace; font-size:0.74rem; color:#7c828e; margin-top:3px;'>"
+        "<div style='font-family:\"JetBrains Mono\",Consolas,monospace; font-size:0.75rem; color:#7c828e; margin-top:4px;'>"
         "Baseline Orbit: 550 km Dawn-Dusk J2 SSO (97.6°) &bull; RSOC Adelaide (-34.9203°S, 138.6086°E, 7° mask)"
         "</div>",
         unsafe_allow_html=True
@@ -471,19 +486,19 @@ with col_clock:
     components.html("""
         <div style="
             background:#131519; border:1px solid #252830; border-radius:2px;
-            padding:7px 12px; font-family:'JetBrains Mono',Consolas,monospace;
+            padding:10px 16px; font-family:'JetBrains Mono',Consolas,monospace;
             display:flex; justify-content:space-between; align-items:center;
-            color:#d8dce3; font-size:12px; font-variant-numeric:tabular-nums;
+            color:#d8dce3; font-variant-numeric:tabular-nums;
             pointer-events:none; user-select:none;
         ">
             <div>
-                <div style="color:#7c828e; font-size:9px; letter-spacing:0.05em;">UTC / ADELAIDE</div>
-                <div id="utc_clock" style="font-weight:700; color:#eceff4; font-size:12px; margin-top:1px;">--:--:-- UTC</div>
-                <div id="adl_clock" style="font-weight:600; color:#9bb0c1; font-size:11px; margin-top:1px;">--:--:-- ACDT</div>
+                <div style="color:#7c828e; font-size:10px; letter-spacing:0.06em;">UTC / ADELAIDE</div>
+                <div id="utc_clock" style="font-weight:700; color:#eceff4; font-size:13.5px; margin-top:2px;">--:--:-- UTC</div>
+                <div id="adl_clock" style="font-weight:600; color:#9bb0c1; font-size:12px; margin-top:2px;">--:--:-- ACDT</div>
             </div>
             <div style="text-align:right;">
-                <div style="color:#7c828e; font-size:9px; letter-spacing:0.05em;">POLL</div>
-                <div id="poll_cd" style="font-weight:700; color:#7fb08a; font-size:13px; margin-top:2px;">60s</div>
+                <div style="color:#7c828e; font-size:10px; letter-spacing:0.06em;">POLL</div>
+                <div id="poll_cd" style="font-weight:700; color:#7fb08a; font-size:15px; margin-top:3px;">60s</div>
             </div>
         </div>
         <script>
@@ -505,14 +520,14 @@ with col_clock:
             tick();
             setInterval(tick, 1000);
         </script>
-    """, height=62)
+    """, height=80)
 
-# Row 2: Separated Operator Controls (Solar Flare Injection vs. Adelaide Pass RX)
+# Row 2: Uniform Equal-Height Operator Simulation Cards
 st.markdown('<div class="ops-section-hdr">00 // Operator Simulation &amp; Fault Injection</div>', unsafe_allow_html=True)
 col_flare_box, col_pass_box = st.columns([3.5, 1.5], vertical_alignment="top")
 
 with col_flare_box:
-    with st.container(border=True):
+    with st.container(border=True, key="flare_sim_card"):
         st.markdown('<div class="ctrl-sub-hdr">Solar Flare Injection</div>', unsafe_allow_html=True)
         c_tog, c_cls, c_mag = st.columns([1.1, 0.9, 2.0], vertical_alignment="center")
         with c_tog:
@@ -535,9 +550,8 @@ with col_flare_box:
             )
 
 with col_pass_box:
-    with st.container(border=True):
+    with st.container(border=True, key="pass_sim_card"):
         st.markdown('<div class="ctrl-sub-hdr">Adelaide Ground Pass</div>', unsafe_allow_html=True)
-        st.markdown("<div style='height:18px;'></div>", unsafe_allow_html=True)
         if st.button("Simulate Adelaide Pass RX", use_container_width=True, key="sim_adl_pass_btn"):
             st.session_state.sim_pass_active = True
 
