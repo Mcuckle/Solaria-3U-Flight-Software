@@ -47,7 +47,7 @@ st.markdown("""
         color: #eceff4;
         font-family: "JetBrains Mono", "Consolas", monospace;
         font-size: 0.78rem;
-        height: 38px;
+        height: 40px;
     }
     div[data-testid="stButton"] button:hover {
         border-color: #4f586b;
@@ -509,7 +509,7 @@ with col_clock:
 
 # Row 2: Separated Operator Controls (Solar Flare Injection vs. Adelaide Pass RX)
 st.markdown('<div class="ops-section-hdr">00 // Operator Simulation &amp; Fault Injection</div>', unsafe_allow_html=True)
-col_flare_box, col_pass_box = st.columns([3.5, 1.5], vertical_alignment="stretch")
+col_flare_box, col_pass_box = st.columns([3.5, 1.5], vertical_alignment="top")
 
 with col_flare_box:
     with st.container(border=True):
@@ -537,6 +537,7 @@ with col_flare_box:
 with col_pass_box:
     with st.container(border=True):
         st.markdown('<div class="ctrl-sub-hdr">Adelaide Ground Pass</div>', unsafe_allow_html=True)
+        st.markdown("<div style='height:18px;'></div>", unsafe_allow_html=True)
         if st.button("Simulate Adelaide Pass RX", use_container_width=True, key="sim_adl_pass_btn"):
             st.session_state.sim_pass_active = True
 
