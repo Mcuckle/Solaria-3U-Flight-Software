@@ -22,7 +22,12 @@ st.markdown("""
         font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
     }
     header[data-testid="stHeader"] { background-color: transparent; }
-    .block-container { padding-top: 1.3rem; padding-bottom: 1.5rem; max-width: 1480px; }
+    .block-container { padding-top: 1.15rem; padding-bottom: 1.5rem; max-width: 1480px; }
+
+    /* Tighten Streamlit vertical widget spacing */
+    div[data-testid="stVerticalBlock"] > div {
+        gap: 0.45rem;
+    }
 
     /* Prevent accidental text selection/drag interception on control labels & buttons */
     div[data-testid="stCheckbox"],
@@ -37,6 +42,25 @@ st.markdown("""
         position: relative;
         z-index: 5;
         cursor: pointer;
+        border: 1px solid #2c303a;
+        background-color: #161920;
+        color: #eceff4;
+        font-family: "JetBrains Mono", "Consolas", monospace;
+        font-size: 0.78rem;
+        height: 38px;
+    }
+    div[data-testid="stButton"] button:hover {
+        border-color: #4f586b;
+        background-color: #1d212a;
+    }
+
+    /* Compact control labels */
+    div[data-testid="stSelectbox"] label p,
+    div[data-testid="stSlider"] label p,
+    div[data-testid="stToggle"] label p {
+        font-family: "JetBrains Mono", "Consolas", monospace !important;
+        font-size: 0.72rem !important;
+        color: #9aa1ae !important;
     }
 
     div[data-testid="stMetric"] {
@@ -74,8 +98,8 @@ st.markdown("""
         letter-spacing: 0.08em;
         border-bottom: 1px solid #22252c;
         padding-bottom: 4px;
-        margin-top: 12px;
-        margin-bottom: 8px;
+        margin-top: 8px;
+        margin-bottom: 6px;
     }
 
     .strip-3 {
@@ -84,7 +108,7 @@ st.markdown("""
         border: 1px solid #252830;
         background-color: #131519;
         border-radius: 2px;
-        margin-bottom: 10px;
+        margin-bottom: 8px;
     }
     .strip-7 {
         display: grid;
@@ -92,7 +116,7 @@ st.markdown("""
         border: 1px solid #252830;
         background-color: #131519;
         border-radius: 2px;
-        margin-bottom: 12px;
+        margin-bottom: 10px;
     }
     .cell {
         padding: 8px 12px;
@@ -234,6 +258,15 @@ def classify_flux_level(val: float):
     return f"B{min(val / 1e-7, 9.9):.1f}", "NOMINAL / QUIET SUN", "LOW"
 
 
+def build_simulated_flare_ramp(baseline_flux: float, flare_letter: str, magnitude: float) -> np.ndarray:
+    scale_map = {"C": 1e-6, "M": 1e-5, "X": 1e-4}
+    peak_flux = magnitude * scale_map[flare_letter]
+    start_flux = max(baseline_flux, 1e-7)
+    # 8-point exponential-style rise to the chosen peak flare flux
+    weights = np.array([0.04, 0.10, 0.20, 0.36, 0.56, 0.76, 0.91, 1.00])
+    return start_flux + (peak_flux - start_flux) * weights
+
+
 def sso_state_at_epoch(epoch_s: float):
     """
     Propagate the committed 550 km Dawn-Dusk SSO with J2 nodal regression
@@ -273,7 +306,7 @@ def sso_state_at_epoch(epoch_s: float):
 
     east = -math.sin(gs_lon) * dx + math.cos(gs_lon) * dy
     north = -math.sin(gs_lat) * math.cos(gs_lon) * dx - math.sin(gs_lat) * math.sin(gs_lon) * dy + math.cos(gs_lat) * dz
-    up = math.cos(gs_lat) * math.cos(gs_lon) * dx + math.cos(gs_lat) * math.sin(gs_lon) * dy + math.sin(gs_lat) * dz
+    up = math.cos(gs_lat) * math.cos(gs_lon) * dx + math.cos(gs_lat) * Math.sin(gs_lon) * dy + math.sin(gs_lat) * dz
     elev_deg = math.degrees(math.atan2(up, math.hypot(east, north)))
     return lat_deg, lon_deg, slant_km, elev_deg, elev_deg >= MIN_ELEV_DEG, period_s
 
@@ -283,8 +316,8 @@ def run_onboard_pipeline(
     times_arr: np.ndarray,
     model,
     simulated_injection: bool,
-    injected_label: str,
-    frame_seq: int,
+    sim_label: str,
+    frame_seq: int
 ):
     t_start = time.perf_counter()
 
@@ -321,7 +354,7 @@ def run_onboard_pipeline(
         "ground_station": "RSOC-ADELAIDE",
         "gs_coords": {"lat": GS_LAT_DEG, "lon": GS_LON_DEG, "elev_mask_deg": MIN_ELEV_DEG},
         "sample_utc": sample_utc,
-        "mode": f"SIMULATED_{injected_label}_INJECTION" if simulated_injection else "GOES-19_REF_SIM_PAYLOAD",
+        "mode": f"SIMULATED_{sim_label}_INJECTION" if simulated_injection else "GOES-19_REF_SIM_PAYLOAD",
         "flare_class": f_class,
         "flux_w_m2": round(current_flux, 8),
         "slope_wm2_min": round(float(np.mean(d1)), 10),
@@ -414,13 +447,13 @@ ai_model = load_trained_ai()
 if "sim_pass_active" not in st.session_state:
     st.session_state.sim_pass_active = False
 
-# Header + 1 Hz UTC/Adelaide Clock + Controls
-col_title, col_clock, col_demo = st.columns([3.0, 2.0, 1.3])
+# Row 1: Compact 2-Column Title + Live Clock Header (Zero Dead Space)
+col_title, col_clock = st.columns([3.4, 1.6], vertical_alignment="center")
 with col_title:
     st.markdown(
-        "<div style='font-family:monospace; font-size:1.12rem; font-weight:700; color:#eceff4; letter-spacing:0.03em;'>"
+        "<div style='font-family:\"JetBrains Mono\",Consolas,monospace; font-size:1.15rem; font-weight:700; color:#eceff4; letter-spacing:0.03em; line-height:1.25;'>"
         "SOLARIA-3U // RSOC GROUND CONTROL</div>"
-        "<div style='font-family:monospace; font-size:0.74rem; color:#7c828e; margin-top:2px;'>"
+        "<div style='font-family:\"JetBrains Mono\",Consolas,monospace; font-size:0.74rem; color:#7c828e; margin-top:3px;'>"
         "Baseline Orbit: 550 km Dawn-Dusk J2 SSO (97.6°) &bull; RSOC Adelaide (-34.9203°S, 138.6086°E, 7° mask)"
         "</div>",
         unsafe_allow_html=True
@@ -430,18 +463,18 @@ with col_clock:
     components.html("""
         <div style="
             background:#131519; border:1px solid #252830; border-radius:2px;
-            padding:6px 12px; font-family:'JetBrains Mono',Consolas,monospace;
+            padding:7px 12px; font-family:'JetBrains Mono',Consolas,monospace;
             display:flex; justify-content:space-between; align-items:center;
             color:#d8dce3; font-size:12px; font-variant-numeric:tabular-nums;
             pointer-events:none; user-select:none;
         ">
             <div>
-                <div style="color:#7c828e; font-size:9px; letter-spacing:0.04em;">UTC / ADELAIDE</div>
+                <div style="color:#7c828e; font-size:9px; letter-spacing:0.05em;">UTC / ADELAIDE</div>
                 <div id="utc_clock" style="font-weight:700; color:#eceff4; font-size:12px; margin-top:1px;">--:--:-- UTC</div>
                 <div id="adl_clock" style="font-weight:600; color:#9bb0c1; font-size:11px; margin-top:1px;">--:--:-- ACDT</div>
             </div>
             <div style="text-align:right;">
-                <div style="color:#7c828e; font-size:9px; letter-spacing:0.04em;">POLL</div>
+                <div style="color:#7c828e; font-size:9px; letter-spacing:0.05em;">POLL</div>
                 <div id="poll_cd" style="font-weight:700; color:#7fb08a; font-size:13px; margin-top:2px;">60s</div>
             </div>
         </div>
@@ -464,26 +497,35 @@ with col_clock:
             tick();
             setInterval(tick, 1000);
         </script>
-    """, height=64)
+    """, height=62)
 
-with col_demo:
-    inject_flare = st.toggle("Inject Flare", value=False, key="inject_flare_toggle")
-    c_band, c_mag = st.columns([1, 2])
-    with c_band:
-        flare_band = st.selectbox("Class", ["B", "C", "M", "X"], index=3, key="flare_band_sel")
-    max_mag = 15.0 if flare_band == "X" else 9.9
-    default_mag = 4.2 if flare_band == "X" else 5.0
+# Row 2: Full-Width Operator Simulation & Fault-Injection Bar
+st.markdown('<div class="ops-section-hdr">00 // Operator Simulation &amp; Fault Injection</div>', unsafe_allow_html=True)
+with st.container(border=True):
+    c_tog, c_cls, c_mag, c_btn = st.columns([1.15, 0.85, 1.8, 1.3], vertical_alignment="center")
+    with c_tog:
+        inject_flare = st.toggle("Inject Flare", value=False, key="inject_flare_toggle")
+    with c_cls:
+        sim_class_letter = st.selectbox(
+            "Class",
+            options=["C", "M", "X"],
+            index=2,
+            key="sim_flare_class"
+        )
     with c_mag:
-        flare_mag = st.slider(
+        sim_magnitude = st.slider(
             "Magnitude",
             min_value=1.0,
-            max_value=max_mag,
-            value=min(default_mag, max_mag),
+            max_value=9.9,
+            value=4.2,
             step=0.1,
-            key="flare_mag_slider",
+            key="sim_flare_mag"
         )
-    if st.button("Simulate Adelaide Pass RX", use_container_width=True, key="sim_adl_pass_btn"):
-        st.session_state.sim_pass_active = True
+    with c_btn:
+        if st.button("Simulate Adelaide Pass RX", use_container_width=True, key="sim_adl_pass_btn"):
+            st.session_state.sim_pass_active = True
+
+sim_flare_label = f"{sim_class_letter}{sim_magnitude:.1f}"
 
 
 @st.fragment(run_every="60s")
@@ -501,18 +543,11 @@ def render_mission_console():
     flux = base_df["flux"].values.copy()
     times = base_df["time"].values
 
-    band_scale = {"B": 1e-7, "C": 1e-6, "M": 1e-5, "X": 1e-4}[flare_band]
-    injected_flux = flare_mag * band_scale
-    injected_label = f"{flare_band}{flare_mag:.1f}"
-
     if inject_flare:
-        start_flux = max(float(flux[-9]), 1e-7)
-        sim_ramp = np.geomspace(start_flux, injected_flux, 8)
+        sim_ramp = build_simulated_flare_ramp(float(flux[-9]), sim_class_letter, sim_magnitude)
         flux[-len(sim_ramp):] = sim_ramp
 
-    res = run_onboard_pipeline(
-        flux, times, ai_model, inject_flare, injected_label, st.session_state.frame_seq
-    )
+    res = run_onboard_pipeline(flux, times, ai_model, inject_flare, sim_flare_label, st.session_state.frame_seq)
     is_alert = res["pred"] == 1 or res["current_flux"] >= 1e-5
 
     if "tx_buffer" not in st.session_state:
@@ -600,13 +635,13 @@ def render_mission_console():
         st.session_state.event_log = st.session_state.event_log[-8:]
         st.session_state.last_sample_ts = res["sample_utc"]
 
-    current_sig = (res["f_class"][0], res["ai_state"], res["priority"], inject_flare, injected_label if inject_flare else None)
+    current_sig = (res["f_class"], res["ai_state"], res["priority"], inject_flare)
     if st.session_state.last_sig != current_sig:
         if st.session_state.last_sig is not None:
             if inject_flare:
                 st.session_state.event_log.append({
                     "Timestamp (UTC)": now_utc.strftime("%Y-%m-%d %H:%M:%S UTC"),
-                    "Event": f"{injected_label} INJECTION",
+                    "Event": f"{sim_flare_label} INJECTION",
                     "Class": res["f_class"],
                     "AI Output": res["ai_state"],
                     "Priority": res["priority"],
@@ -659,7 +694,7 @@ def render_mission_console():
 
     # 02 // Spacecraft Bus [SIM]
     st.markdown('<div class="ops-section-hdr">02 // Bus Telemetry [Simulated]</div>', unsafe_allow_html=True)
-    if inject_flare:
+    if inject_flare and is_alert:
         v_bat, soc, p_sol, t_obc, t_pay, cpu, stor = (
             "7.94 V", "89%", "11.4 W", "31.2 °C", "23.4 °C", "68% (AI+TX)", "1.83 / 2.00 GB"
         )
