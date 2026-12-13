@@ -262,7 +262,6 @@ def build_simulated_flare_ramp(baseline_flux: float, flare_letter: str, magnitud
     scale_map = {"C": 1e-6, "M": 1e-5, "X": 1e-4}
     peak_flux = magnitude * scale_map[flare_letter]
     start_flux = max(baseline_flux, 1e-7)
-    # 8-point exponential-style rise to the chosen peak flare flux
     weights = np.array([0.04, 0.10, 0.20, 0.36, 0.56, 0.76, 0.91, 1.00])
     return start_flux + (peak_flux - start_flux) * weights
 
@@ -306,7 +305,7 @@ def sso_state_at_epoch(epoch_s: float):
 
     east = -math.sin(gs_lon) * dx + math.cos(gs_lon) * dy
     north = -math.sin(gs_lat) * math.cos(gs_lon) * dx - math.sin(gs_lat) * math.sin(gs_lon) * dy + math.cos(gs_lat) * dz
-    up = math.cos(gs_lat) * math.cos(gs_lon) * dx + math.cos(gs_lat) * Math.sin(gs_lon) * dy + math.sin(gs_lat) * dz
+    up = math.cos(gs_lat) * math.cos(gs_lon) * dx + math.cos(gs_lat) * math.sin(gs_lon) * dy + math.sin(gs_lat) * dz
     elev_deg = math.degrees(math.atan2(up, math.hypot(east, north)))
     return lat_deg, lon_deg, slant_km, elev_deg, elev_deg >= MIN_ELEV_DEG, period_s
 
@@ -950,7 +949,7 @@ def render_mission_console():
                 const gmst = ((280.46061837 + 360.98564736629 * daysJ2000) % 360.0) * Math.PI / 180;
                 const xEcef = Math.cos(gmst) * xEci + Math.sin(gmst) * yEci;
                 const yEcef = -Math.sin(gmst) * xEci + Math.cos(gmst) * yEci;
-                const zEcef = zEci;
+                const zEcef = z_eci;
 
                 const rXy = Math.hypot(xEcef, yEcef);
                 const lat = Math.atan2(zEcef, rXy) * 180 / Math.PI;
