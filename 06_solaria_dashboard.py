@@ -102,6 +102,15 @@ st.markdown("""
         margin-bottom: 6px;
     }
 
+    .ctrl-sub-hdr {
+        font-family: "JetBrains Mono", "Consolas", monospace;
+        font-size: 0.68rem;
+        color: #8c93a0;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        margin-bottom: 4px;
+    }
+
     .strip-3 {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
@@ -446,7 +455,7 @@ ai_model = load_trained_ai()
 if "sim_pass_active" not in st.session_state:
     st.session_state.sim_pass_active = False
 
-# Row 1: Compact 2-Column Title + Live Clock Header (Zero Dead Space)
+# Row 1: Compact 2-Column Title + Live Clock Header
 col_title, col_clock = st.columns([3.4, 1.6], vertical_alignment="center")
 with col_title:
     st.markdown(
@@ -498,29 +507,36 @@ with col_clock:
         </script>
     """, height=62)
 
-# Row 2: Full-Width Operator Simulation & Fault-Injection Bar
+# Row 2: Separated Operator Controls (Solar Flare Injection vs. Adelaide Pass RX)
 st.markdown('<div class="ops-section-hdr">00 // Operator Simulation &amp; Fault Injection</div>', unsafe_allow_html=True)
-with st.container(border=True):
-    c_tog, c_cls, c_mag, c_btn = st.columns([1.15, 0.85, 1.8, 1.3], vertical_alignment="center")
-    with c_tog:
-        inject_flare = st.toggle("Inject Flare", value=False, key="inject_flare_toggle")
-    with c_cls:
-        sim_class_letter = st.selectbox(
-            "Class",
-            options=["C", "M", "X"],
-            index=2,
-            key="sim_flare_class"
-        )
-    with c_mag:
-        sim_magnitude = st.slider(
-            "Magnitude",
-            min_value=1.0,
-            max_value=9.9,
-            value=4.2,
-            step=0.1,
-            key="sim_flare_mag"
-        )
-    with c_btn:
+col_flare_box, col_pass_box = st.columns([3.5, 1.5], vertical_alignment="stretch")
+
+with col_flare_box:
+    with st.container(border=True):
+        st.markdown('<div class="ctrl-sub-hdr">Solar Flare Injection</div>', unsafe_allow_html=True)
+        c_tog, c_cls, c_mag = st.columns([1.1, 0.9, 2.0], vertical_alignment="center")
+        with c_tog:
+            inject_flare = st.toggle("Inject Flare", value=False, key="inject_flare_toggle")
+        with c_cls:
+            sim_class_letter = st.selectbox(
+                "Class",
+                options=["C", "M", "X"],
+                index=2,
+                key="sim_flare_class"
+            )
+        with c_mag:
+            sim_magnitude = st.slider(
+                "Magnitude",
+                min_value=1.0,
+                max_value=9.9,
+                value=4.2,
+                step=0.1,
+                key="sim_flare_mag"
+            )
+
+with col_pass_box:
+    with st.container(border=True):
+        st.markdown('<div class="ctrl-sub-hdr">Adelaide Ground Pass</div>', unsafe_allow_html=True)
         if st.button("Simulate Adelaide Pass RX", use_container_width=True, key="sim_adl_pass_btn"):
             st.session_state.sim_pass_active = True
 
@@ -949,7 +965,7 @@ def render_mission_console():
                 const gmst = ((280.46061837 + 360.98564736629 * daysJ2000) % 360.0) * Math.PI / 180;
                 const xEcef = Math.cos(gmst) * xEci + Math.sin(gmst) * yEci;
                 const yEcef = -Math.sin(gmst) * xEci + Math.cos(gmst) * yEci;
-                const zEcef = z_eci;
+                const zEcef = zEci;
 
                 const rXy = Math.hypot(xEcef, yEcef);
                 const lat = Math.atan2(zEcef, rXy) * 180 / Math.PI;
