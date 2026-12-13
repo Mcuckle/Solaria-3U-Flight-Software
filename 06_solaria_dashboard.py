@@ -278,7 +278,14 @@ def sso_state_at_epoch(epoch_s: float):
     return lat_deg, lon_deg, slant_km, elev_deg, elev_deg >= MIN_ELEV_DEG, period_s
 
 
-def run_onboard_pipeline(flux_arr: np.ndarray, times_arr: np.ndarray, model, simulated_injection: bool, frame_seq: int):
+def run_onboard_pipeline(
+    flux_arr: np.ndarray,
+    times_arr: np.ndarray,
+    model,
+    simulated_injection: bool,
+    injected_label: str,
+    frame_seq: int,
+):
     t_start = time.perf_counter()
 
     raw_records = [
@@ -314,7 +321,7 @@ def run_onboard_pipeline(flux_arr: np.ndarray, times_arr: np.ndarray, model, sim
         "ground_station": "RSOC-ADELAIDE",
         "gs_coords": {"lat": GS_LAT_DEG, "lon": GS_LON_DEG, "elev_mask_deg": MIN_ELEV_DEG},
         "sample_utc": sample_utc,
-        "mode": "SIMULATED_X4.2_INJECTION" if simulated_injection else "GOES-19_REF_SIM_PAYLOAD",
+        "mode": f"SIMULATED_{injected_label}_INJECTION" if simulated_injection else "GOES-19_REF_SIM_PAYLOAD",
         "flare_class": f_class,
         "flux_w_m2": round(current_flux, 8),
         "slope_wm2_min": round(float(np.mean(d1)), 10),
@@ -408,7 +415,7 @@ if "sim_pass_active" not in st.session_state:
     st.session_state.sim_pass_active = False
 
 # Header + 1 Hz UTC/Adelaide Clock + Controls
-col_title, col_clock, col_demo = st.columns([3.0, 2.0, 1.1])
+col_title, col_clock, col_demo = st.columns([3.0, 2.0, 1.3])
 with col_title:
     st.markdown(
         "<div style='font-family:monospace; font-size:1.12rem; font-weight:700; color:#eceff4; letter-spacing:0.03em;'>"
@@ -460,7 +467,21 @@ with col_clock:
     """, height=64)
 
 with col_demo:
-    inject_flare = st.toggle("Inject X4.2 Flare", value=False, key="inject_flare_toggle")
+    inject_flare = st.toggle("Inject Flare", value=False, key="inject_flare_toggle")
+    c_band, c_mag = st.columns([1, 2])
+    with c_band:
+        flare_band = st.selectbox("Class", ["B", "C", "M", "X"], index=3, key="flare_band_sel")
+    max_mag = 15.0 if flare_band == "X" else 9.9
+    default_mag = 4.2 if flare_band == "X" else 5.0
+    with c_mag:
+        flare_mag = st.slider(
+            "Magnitude",
+            min_value=1.0,
+            max_value=max_mag,
+            value=min(default_mag, max_mag),
+            step=0.1,
+            key="flare_mag_slider",
+        )
     if st.button("Simulate Adelaide Pass RX", use_container_width=True, key="sim_adl_pass_btn"):
         st.session_state.sim_pass_active = True
 
@@ -480,11 +501,18 @@ def render_mission_console():
     flux = base_df["flux"].values.copy()
     times = base_df["time"].values
 
+    band_scale = {"B": 1e-7, "C": 1e-6, "M": 1e-5, "X": 1e-4}[flare_band]
+    injected_flux = flare_mag * band_scale
+    injected_label = f"{flare_band}{flare_mag:.1f}"
+
     if inject_flare:
-        sim_ramp = np.array([2.4e-6, 8.5e-6, 1.8e-5, 6.5e-5, 1.9e-4, 3.1e-4, 3.8e-4, 4.2e-4])
+        start_flux = max(float(flux[-9]), 1e-7)
+        sim_ramp = np.geomspace(start_flux, injected_flux, 8)
         flux[-len(sim_ramp):] = sim_ramp
 
-    res = run_onboard_pipeline(flux, times, ai_model, inject_flare, st.session_state.frame_seq)
+    res = run_onboard_pipeline(
+        flux, times, ai_model, inject_flare, injected_label, st.session_state.frame_seq
+    )
     is_alert = res["pred"] == 1 or res["current_flux"] >= 1e-5
 
     if "tx_buffer" not in st.session_state:
@@ -572,13 +600,13 @@ def render_mission_console():
         st.session_state.event_log = st.session_state.event_log[-8:]
         st.session_state.last_sample_ts = res["sample_utc"]
 
-    current_sig = (res["f_class"][0], res["ai_state"], res["priority"], inject_flare)
+    current_sig = (res["f_class"][0], res["ai_state"], res["priority"], inject_flare, injected_label if inject_flare else None)
     if st.session_state.last_sig != current_sig:
         if st.session_state.last_sig is not None:
             if inject_flare:
                 st.session_state.event_log.append({
                     "Timestamp (UTC)": now_utc.strftime("%Y-%m-%d %H:%M:%S UTC"),
-                    "Event": "X4.2 INJECTION",
+                    "Event": f"{injected_label} INJECTION",
                     "Class": res["f_class"],
                     "AI Output": res["ai_state"],
                     "Priority": res["priority"],
