@@ -22,7 +22,7 @@ st.markdown("""
         font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
     }
     header[data-testid="stHeader"] { background-color: transparent; }
-    .block-container { padding-top: 1.15rem; padding-bottom: 1.5rem; max-width: 1480px; }
+    .block-container { padding-top: 1.15rem; padding-bottom: 1.6rem; max-width: 1480px; }
 
     /* Tighten Streamlit vertical widget spacing */
     div[data-testid="stVerticalBlock"] > div {
@@ -113,7 +113,7 @@ st.markdown("""
         letter-spacing: 0.08em;
         border-bottom: 1px solid #22252c;
         padding-bottom: 4px;
-        margin-top: 8px;
+        margin-top: 10px;
         margin-bottom: 6px;
     }
 
@@ -126,35 +126,26 @@ st.markdown("""
         margin-bottom: 2px;
     }
 
-    .guide-card {
-        background-color: #131519;
-        border: 1px solid #252830;
+    .inline-guide {
+        background-color: #12151b;
+        border-left: 2px solid #4c647d;
+        border-top: 1px solid #1e222b;
+        border-right: 1px solid #1e222b;
+        border-bottom: 1px solid #1e222b;
         border-radius: 2px;
-        padding: 10px 14px;
-        height: 100%;
+        padding: 8px 12px;
+        margin-top: 4px;
         margin-bottom: 6px;
-    }
-    .guide-title {
-        font-family: "JetBrains Mono", "Consolas", monospace;
-        font-size: 0.75rem;
-        font-weight: 700;
-        color: #eceff4;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        margin-bottom: 6px;
-        border-bottom: 1px solid #20232a;
-        padding-bottom: 4px;
-    }
-    .guide-body {
-        font-size: 0.79rem;
+        font-size: 0.78rem;
         line-height: 1.45;
-        color: #b7becb;
+        color: #b4bcc9;
     }
-    .guide-body code {
+    .inline-guide b { color: #e2e7f0; }
+    .inline-guide code {
         font-family: "JetBrains Mono", "Consolas", monospace;
-        font-size: 0.73rem;
+        font-size: 0.72rem;
         color: #d8dce3;
-        background-color: #1a1d24;
+        background-color: #1a1e26;
         padding: 1px 4px;
         border-radius: 2px;
     }
@@ -165,7 +156,7 @@ st.markdown("""
         border: 1px solid #252830;
         background-color: #131519;
         border-radius: 2px;
-        margin-bottom: 8px;
+        margin-bottom: 6px;
     }
     .strip-7 {
         display: grid;
@@ -173,7 +164,7 @@ st.markdown("""
         border: 1px solid #252830;
         background-color: #131519;
         border-radius: 2px;
-        margin-bottom: 10px;
+        margin-bottom: 6px;
     }
     .cell {
         padding: 8px 12px;
@@ -267,6 +258,11 @@ GS_LON_DEG = 138.6086
 GS_ALT_KM = 0.05
 
 
+def guide_note(text: str):
+    if st.session_state.get("show_guide", False):
+        st.markdown(f'<div class="inline-guide">{text}</div>', unsafe_allow_html=True)
+
+
 @st.cache_resource
 def load_trained_ai():
     hist_df = pd.read_csv("solaria_data/goes16_may2024_flares.csv")
@@ -324,11 +320,6 @@ def build_simulated_flare_ramp(baseline_flux: float, flare_letter: str, magnitud
 
 
 def sso_state_at_epoch(epoch_s: float):
-    """
-    Propagate the committed 550 km Dawn-Dusk SSO with J2 nodal regression
-    and GMST rotation into ECEF, then compute topocentric slant range and elevation
-    from RSOC Adelaide (-34.9203°S, 138.6086°E).
-    """
     inc = math.radians(INC_DEG)
     n_kep = math.sqrt(MU_KM3_S2 / (SMA_KM ** 3))
     raan_dot = -1.5 * n_kep * J2 * ((R_EARTH_KM / SMA_KM) ** 2) * math.cos(inc)
@@ -470,7 +461,7 @@ def build_seed_timeline(df: pd.DataFrame, model) -> list[dict]:
                 "Class": f_cls,
                 "AI Output": ai_label,
                 "Priority": prio,
-                "Log Message": f"Ingesting NOAA GOES-19 reference flux ({val:.2e} W/m²)"
+                "Log Message": f"Ingesting US NOAA GOES-19 reference X-ray flux ({val:.2e} W/m²)"
             })
         else:
             if band != prev_band:
@@ -505,14 +496,14 @@ if "sim_pass_active" not in st.session_state:
 if "show_guide" not in st.session_state:
     st.session_state.show_guide = False
 
-# Row 1: Compact Title, Operator Guide Toggle & Live UTC / Adelaide Clock
+# Header: Title, Operator Guide Toggle & Live UTC / Adelaide Clock
 col_title, col_guide_btn, col_clock = st.columns([2.7, 0.85, 1.85], vertical_alignment="center")
 with col_title:
     st.markdown(
         "<div style='font-family:\"JetBrains Mono\",Consolas,monospace; font-size:1.2rem; font-weight:700; color:#eceff4; letter-spacing:0.03em; line-height:1.25;'>"
         "SOLARIA-3U // RSOC GROUND CONTROL</div>"
         "<div style='font-family:\"JetBrains Mono\",Consolas,monospace; font-size:0.75rem; color:#7c828e; margin-top:4px;'>"
-        "550 km Dawn-Dusk SSO &bull; Onboard Flare AI &amp; Store-and-Forward Downlink to RSOC Adelaide"
+        "550 km Dawn-Dusk Sun-Synchronous Orbit &bull; Onboard Flare AI &amp; Store-and-Forward Downlink to Adelaide"
         "</div>",
         unsafe_allow_html=True
     )
@@ -562,71 +553,12 @@ with col_clock:
         </script>
     """, height=80)
 
-# Optional Expandable Operator Guide Covering Every Section & Widget
-if st.session_state.show_guide:
-    st.markdown('<div class="ops-section-hdr">Operator Guide // Complete Element &amp; Telemetry Reference</div>', unsafe_allow_html=True)
-    g_top1, g_top2, g_top3 = st.columns(3)
-    with g_top1:
-        st.markdown("""
-            <div class="guide-card">
-                <div class="guide-title">00 // Simulation &amp; Clock Header</div>
-                <div class="guide-body">
-                    <b>UTC / Adelaide Clock &amp; Poll:</b> Shows live Coordinated Universal Time, Adelaide local time (ACDT/ACST), and the 60-second telemetry refresh countdown.<br><br>
-                    <b>Inject Flare &amp; Adelaide Pass RX:</b> Override recent NOAA X-ray flux with a synthetic C/M/X ramp (<code>1.0–9.9</code>) or force an immediate simulated pass reception over RSOC Adelaide.
-                </div>
-            </div>
-        """, unsafe_allow_html=True)
-    with g_top2:
-        st.markdown("""
-            <div class="guide-card">
-                <div class="guide-title">01 // Pass Status &amp; Top KPIs</div>
-                <div class="guide-body">
-                    <b>AOS / LOS &amp; Store-and-Forward:</b> <code>AOS</code> (Acquisition of Signal) occurs above the <code>7°</code> elevation mask at RSOC Adelaide; otherwise frames queue in <code>BUF</code> until a pass.<br><br>
-                    <b>4 KPI Cards:</b> Instant readout of <b>Solar X-Ray Class</b> (<code>W/m²</code>), <b>Onboard Flare AI</b> (<code>RandomForestClassifier</code> confidence &amp; runtime in <code>ms</code>), <b>Downlink Priority</b>, and <b>Payload Compression</b> savings vs. raw 6h JSON history.
-                </div>
-            </div>
-        """, unsafe_allow_html=True)
-    with g_top3:
-        st.markdown("""
-            <div class="guide-card">
-                <div class="guide-title">02 // Bus Telemetry [Simulated]</div>
-                <div class="guide-body">
-                    Represents modeled 3U bus housekeeping in a <b>550 km Dawn-Dusk SSO</b>: <b>Batt V</b> &amp; <b>Batt SoC</b>, <b>Solar</b> input power, <b>OBC Temp</b> &amp; <b>Payload Temp</b>, <b>CPU</b> utilization (shifts during AI + TX activity), and <b>Storage</b> usage.
-                </div>
-            </div>
-        """, unsafe_allow_html=True)
+guide_note(
+    "<b>Mission &amp; Clock Header:</b> <b>SOLARIA-3U</b> models a 3U space-weather CubeSat in a <b>550 km Dawn-Dusk Sun-Synchronous Orbit</b> (an orbit tuned using Earth's equatorial bulge—called <code>J2</code>—so the orbital plane stays aligned with the day-night boundary for steady solar power and thermal stability). "
+    "<b>UTC / Adelaide</b> shows global mission time alongside Adelaide local time, and <b>POLL</b> counts down the 60-second telemetry refresh interval."
+)
 
-    g_bot1, g_bot2, g_bot3 = st.columns(3)
-    with g_bot1:
-        st.markdown("""
-            <div class="guide-card">
-                <div class="guide-title">03 // X-Ray Flux Trace (6h Log)</div>
-                <div class="guide-body">
-                    Plots <code>0.1–0.8 nm</code> X-ray flux (<code>W/m²</code>) on a logarithmic scale with dashed reference lines for <b>C</b> (<code>1e-6</code>), <b>M</b> (<code>1e-5</code>), and <b>X</b> (<code>1e-4</code>) flares, plus a red marker at the current UTC sample.
-                </div>
-            </div>
-        """, unsafe_allow_html=True)
-    with g_bot2:
-        st.markdown("""
-            <div class="guide-card">
-                <div class="guide-title">04 // Downlink Frame &amp; Feed</div>
-                <div class="guide-body">
-                    Displays the latest compact telemetry frame—sample UTC, flux class &amp; value, 5-sample <code>5m Slope</code>, AI classification, and compressed byte size—above a rolling feed of <code>BUF</code> (queued) and <code>RX</code> (downlinked) frames.
-                </div>
-            </div>
-        """, unsafe_allow_html=True)
-    with g_bot3:
-        st.markdown("""
-            <div class="guide-card">
-                <div class="guide-title">05 // Ground Track, Globe &amp; 06 // Logs</div>
-                <div class="guide-body">
-                    <b>Map &amp; 3D Globe:</b> Propagates the 550 km Dawn-Dusk J2 SSO ground track, past/future arcs, Adelaide visibility ring, and 3D Earth view.<br><br>
-                    <b>06A Archive &amp; 06 Event Log:</b> Lists acknowledged Adelaide downlinks (<code>ACK</code>) and chronological regime shifts, flare injections, and queue updates.
-                </div>
-            </div>
-        """, unsafe_allow_html=True)
-
-# Row 2: Uniform Equal-Height Operator Simulation Cards
+# 00 // Operator Simulation Controls
 st.markdown('<div class="ops-section-hdr">00 // Operator Simulation &amp; Fault Injection</div>', unsafe_allow_html=True)
 col_flare_box, col_pass_box = st.columns([3.5, 1.5], vertical_alignment="top")
 
@@ -658,6 +590,11 @@ with col_pass_box:
         st.markdown('<div class="ctrl-sub-hdr">Adelaide Ground Pass</div>', unsafe_allow_html=True)
         if st.button("Simulate Adelaide Pass RX", use_container_width=True, key="sim_adl_pass_btn"):
             st.session_state.sim_pass_active = True
+
+guide_note(
+    "<b>Simulation Controls:</b> Toggle <b>Inject Flare</b> and pick a flare <b>Class</b> (<code>C</code> = minor/elevated, <code>M</code> = moderate/strong, <code>X</code> = major/intense) and <b>Magnitude</b> (<code>1.0–9.9</code>) to test how the onboard classifier, priority queue, and bus state respond. "
+    "Click <b>Simulate Adelaide Pass RX</b> to force a simulated ground-station reception pass and flush queued packets into the archive."
+)
 
 sim_flare_label = f"{sim_class_letter}{sim_magnitude:.1f}"
 
@@ -796,7 +733,7 @@ def render_mission_console():
     buffered_count = len(st.session_state.tx_buffer)
     buffered_bytes = sum(x["bytes"] for x in st.session_state.tx_buffer)
 
-    # 01 // Primary Mission & Downlink Status (Shown First)
+    # 01 // Primary Mission & Downlink Status
     st.markdown('<div class="ops-section-hdr">01 // Adelaide Pass &amp; Downlink Queue</div>', unsafe_allow_html=True)
     pass_label = (
         f"AOS // EL {elev_deg:+.1f}° ({slant_km:,.0f} km)"
@@ -820,20 +757,31 @@ def render_mission_console():
                 <div class="cell-v {queue_cls}">{queue_label}</div>
             </div>
             <div class="cell">
-                <div class="cell-k">Latest NOAA Sample</div>
+                <div class="cell-k">Latest NOAA GOES Sample</div>
                 <div class="cell-v">{res["sample_utc"]}</div>
             </div>
         </div>
     """, unsafe_allow_html=True)
 
-    # 02 // Core Payload & AI KPIs
+    guide_note(
+        "<b>Adelaide Pass &amp; Queue:</b> <code>AOS</code> (<i>Acquisition of Signal</i>) means the satellite is above the <code>7°</code> horizon mask at the Adelaide ground station; <code>LOS</code> (<i>Loss of Signal</i>) means it is below the horizon and holding packets in its <b>Store &amp; Forward Buffer</b> (<code>PKT</code> = packets, <code>B</code> = bytes) until contact. "
+        "<b>Latest NOAA GOES Sample</b> comes from the US National Oceanic and Atmospheric Administration's Geostationary Operational Environmental Satellite X-ray sensor."
+    )
+
+    # Core Payload & AI KPI Strip
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Solar X-Ray Class", res["f_class"], f"{res['current_flux']:.2e} W/m²", delta_color="off")
     m2.metric("Onboard Flare AI", res["ai_state"], f"{res['conf']:.1f}% | {res['inference_ms']} ms", delta_color="off")
     m3.metric("Downlink Priority", res["priority"], res["alert_level"], delta_color="off")
     m4.metric("Payload Compression", f"{res['reduction_pct']:.1f}%", f"{res['compressed_bytes']} B / {res['raw_bytes']:,} B", delta_color="off")
 
-    # 03 // Spacecraft Bus [Simulated]
+    guide_note(
+        "<b>Key Readouts:</b> <b>Solar X-Ray Class</b> measures solar X-ray brightness in watts per square meter (<code>W/m²</code>) across <code>B</code>, <code>C</code>, <code>M</code>, and <code>X</code> bands. "
+        "<b>Onboard Flare AI</b> is a machine-learning classifier (<code>RandomForestClassifier</code>) that separates <b>MINOR (B/C)</b> from <b>MAJOR (M/X)</b> flare trends along with confidence (%) and compute time (<code>ms</code>). "
+        "<b>Downlink Priority</b> sets how urgently frames are sent, and <b>Payload Compression</b> shows how much packet size is trimmed compared to sending the full 6-hour raw history."
+    )
+
+    # 02 // Spacecraft Bus [Simulated]
     st.markdown('<div class="ops-section-hdr">02 // Bus Telemetry [Simulated]</div>', unsafe_allow_html=True)
     if inject_flare and is_alert:
         v_bat, soc, p_sol, t_obc, t_pay, cpu, stor = (
@@ -858,7 +806,11 @@ def render_mission_console():
         </div>
     """, unsafe_allow_html=True)
 
-    # 04 // Flux Trace & Compact Frame Inspector
+    guide_note(
+        "<b>Spacecraft Bus [Simulated]:</b> Modeled core spacecraft health—<b>Batt V</b> (battery voltage), <b>Batt SoC</b> (State of Charge / battery percentage), <b>Solar</b> array power (<code>W</code>), <b>OBC Temp</b> (On-Board Computer temperature), <b>Payload Temp</b> (space-weather sensor temperature), <b>CPU</b> processor load, and <b>Storage</b> flash usage."
+    )
+
+    # 03 // Flux Trace & 04 // Downlink Frame
     col_chart, col_json = st.columns([2, 1])
 
     with col_chart:
@@ -918,16 +870,19 @@ def render_mission_console():
 
         layers = flux_line + rules + labels + now_rule + now_pt + now_txt
         st.altair_chart(layers.properties(height=330).configure_view(stroke="#252830", fill="#111317"), use_container_width=True)
+        guide_note(
+            "<b>X-Ray Flux Trace:</b> Six-hour solar X-ray intensity on a logarithmic scale (each grid step is 10x larger). Dashed horizontal lines mark <b>C</b>, <b>M</b>, and <b>X</b> flare thresholds; the red marker shows the current UTC reading."
+        )
 
     with col_json:
         st.markdown('<div class="ops-section-hdr">04 // Downlink Frame</div>', unsafe_allow_html=True)
         prio_cls = "st-crit" if is_alert else "st-nom"
-        tx_state_str = "TX -> ADL" if link_active else f"BUF ({buffered_count})"
+        tx_state_str = f"TX -> ADL" if link_active else f"BUFFERED ({buffered_count})"
 
         feed_lines = []
         for item in reversed(st.session_state.packet_stream):
             c_cls = "st-crit" if item["alert"] else "st-nom"
-            dl_tag = "RX" if item["downlinked"] else "BUF"
+            dl_tag = "DOWNLINKED" if item["downlinked"] else "BUFFERED"
             feed_lines.append(
                 f'<div class="pkt-feed-line">'
                 f'<span>#{item["seq"]:04d} &bull; {item["rx_utc"]} [{dl_tag}]</span>'
@@ -944,13 +899,16 @@ def render_mission_console():
                     </div>
                     <div class="pkt-row"><span class="pkt-k">Sample</span><span class="pkt-v">{res["sample_utc"]}</span></div>
                     <div class="pkt-row"><span class="pkt-k">Flux</span><span class="pkt-v {prio_cls}">{res["f_class"]} ({res["current_flux"]:.2e})</span></div>
-                    <div class="pkt-row"><span class="pkt-k">5m Slope</span><span class="pkt-v">{res["flux_grad"]:+.2e}</span></div>
-                    <div class="pkt-row"><span class="pkt-k">AI</span><span class="pkt-v">{res["ai_state"]} ({res["conf"]:.1f}%)</span></div>
+                    <div class="pkt-row"><span class="pkt-k">5-Min Flux Change</span><span class="pkt-v">{res["flux_grad"]:+.2e}</span></div>
+                    <div class="pkt-row"><span class="pkt-k">AI Verdict</span><span class="pkt-v">{res["ai_state"]} ({res["conf"]:.1f}%)</span></div>
                     <div class="pkt-row"><span class="pkt-k">Packet</span><span class="pkt-v">{res["compressed_bytes"]} B ({res["reduction_pct"]:.1f}% saved)</span></div>
                 </div>
                 <div class="pkt-feed">{"".join(feed_lines)}</div>
             </div>
         """, unsafe_allow_html=True)
+        guide_note(
+            "<b>Downlink Frame:</b> Shows the latest telemetry packet—<b>5-Min Flux Change</b> is the average rate of change over the last 5 samples (positive means X-rays are rising). Below it, <b>BUFFERED</b> frames are waiting for an Adelaide pass and <b>DOWNLINKED</b> frames have been transmitted."
+        )
 
     # 05 // Committed 550 km Dawn-Dusk J2 SSO Ground Track + 3D Globe
     st.markdown('<div class="ops-section-hdr">05 // 550 km Dawn-Dusk J2 SSO Ground Track &amp; 3D Globe</div>', unsafe_allow_html=True)
@@ -1300,7 +1258,12 @@ def render_mission_console():
             }}
             requestAnimationFrame(draw);
         </script>
-    """, height=465)
+    """, height=475)
+
+    guide_note(
+        "<b>Ground Track &amp; 3D Globe:</b> The left map shows the satellite's path over Earth (blue = past orbit, gold/red = upcoming orbit), the red circle is the current satellite position, the white diamond is Adelaide, and the dashed ring shows the ground visibility footprint at a <code>7°</code> minimum look angle. "
+        "The right globe centers on the satellite's current position in 3D."
+    )
 
     # 06 // Adelaide Downlink Archive (when frames received) & Event Log
     if st.session_state.rx_archive:
@@ -1309,6 +1272,9 @@ def render_mission_console():
 
     st.markdown('<div class="ops-section-hdr">06 // Event Log</div>', unsafe_allow_html=True)
     st.dataframe(pd.DataFrame(st.session_state.event_log[::-1]), use_container_width=True, hide_index=True)
+    guide_note(
+        "<b>Archive &amp; Event Log:</b> Any packets received during an Adelaide pass appear in the downlink archive as acknowledged (<code>ACK</code>). The <b>Event Log</b> records notable changes in solar flare band, AI classification, flare injections, and ground passes."
+    )
 
 
 render_mission_console()
