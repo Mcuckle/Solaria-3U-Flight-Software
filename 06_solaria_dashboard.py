@@ -81,11 +81,11 @@ st.markdown("""
         background-color: #1f2530;
     }
 
-    /* Compact arrow button beside the simulation bar */
+    /* Compact top-left arrow button beside the simulation bar */
     .st-key-toggle_sim_bar_btn button {
-        height: 28px !important;
-        min-height: 28px !important;
-        padding: 0 8px !important;
+        height: 26px !important;
+        min-height: 26px !important;
+        padding: 0 7px !important;
         font-size: 0.78rem !important;
         line-height: 1 !important;
         background-color: transparent !important;
@@ -149,7 +149,6 @@ st.markdown("""
     .sim-hdr-row {
         display: flex;
         align-items: center;
-        justify-content: space-between;
         border-bottom: 1px solid #242832;
         padding-bottom: 6px;
         margin-top: 14px;
@@ -403,14 +402,12 @@ def slice_telemetry_window(full_df: pd.DataFrame, window_label: str) -> pd.DataF
     if window_label == "3 Day":
         cutoff = full_df["time"].max() - pd.Timedelta(days=3)
         sub = full_df[full_df["time"] >= cutoff]
-        # Keep every 3rd sample (~1,440 pts) + exact latest sample for snappy rendering
         sampled = sub.iloc[::3]
         if sampled.index[-1] != sub.index[-1]:
             sampled = pd.concat([sampled, sub.tail(1)])
         return sampled.copy()
     cutoff = full_df["time"].max() - pd.Timedelta(days=6)
     sub = full_df[full_df["time"] >= cutoff]
-    # Keep every 6th sample (~1,440 pts) + exact latest sample for snappy rendering
     sampled = sub.iloc[::6]
     if sampled.index[-1] != sub.index[-1]:
         sampled = pd.concat([sampled, sub.tail(1)])
@@ -680,14 +677,8 @@ guide_note(
     "Click <b>Operator Guide</b> to toggle explanatory notes."
 )
 
-# Operator Simulation Controls (collapsible via arrow beside the bar)
-sim_hdr_left, sim_hdr_arrow = st.columns([11.2, 0.8], vertical_alignment="center")
-with sim_hdr_left:
-    status_suffix = "" if st.session_state.show_sim_bar else " &nbsp;<span style='color:#6e7685; font-weight:400;'>[COLLAPSED]</span>"
-    st.markdown(
-        f'<div class="sim-hdr-row"><span class="sim-hdr-title">Operator Simulation &amp; Fault Injection{status_suffix}</span></div>',
-        unsafe_allow_html=True
-    )
+# Operator Simulation Controls (collapsible via top-left arrow beside the bar)
+sim_hdr_arrow, sim_hdr_right = st.columns([0.55, 11.45], vertical_alignment="center")
 with sim_hdr_arrow:
     arrow_label = "▾" if st.session_state.show_sim_bar else "▸"
     arrow_help = "Collapse simulation bar" if st.session_state.show_sim_bar else "Expand simulation bar"
@@ -697,6 +688,12 @@ with sim_hdr_arrow:
         use_container_width=True,
         key="toggle_sim_bar_btn",
         on_click=toggle_simulation_bar
+    )
+with sim_hdr_right:
+    status_suffix = "" if st.session_state.show_sim_bar else " &nbsp;<span style='color:#6e7685; font-weight:400;'>[COLLAPSED]</span>"
+    st.markdown(
+        f'<div class="sim-hdr-row"><span class="sim-hdr-title">Operator Simulation &amp; Fault Injection{status_suffix}</span></div>',
+        unsafe_allow_html=True
     )
 
 if st.session_state.show_sim_bar:
@@ -724,7 +721,7 @@ if st.session_state.show_sim_bar:
 
     guide_note(
         "<b>Simulation Controls:</b> Toggle <b>Inject Flare</b> and choose a <b>Flare Preset</b> from the dropdown to test how the onboard classifier, priority queue, and bus state respond. "
-        "Click <b>Simulate Adelaide Pass</b> to force a simulated ground-station pass and flush queued packets into the archive. Use the <b>▾</b> arrow beside the bar header to collapse it."
+        "Click <b>Simulate Adelaide Pass</b> to force a simulated ground-station pass and flush queued packets into the archive. Use the <b>▾</b> arrow on the left of the bar header to collapse it."
     )
 else:
     inject_flare = False
