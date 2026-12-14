@@ -20,13 +20,14 @@ st.markdown("""
         background-color: #0d0e11;
         color: #d8dce3;
         font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+        font-size: 15px;
     }
     header[data-testid="stHeader"] { background-color: transparent; }
-    .block-container { padding-top: 1.15rem; padding-bottom: 1.6rem; max-width: 1480px; }
+    .block-container { padding-top: 1.35rem; padding-bottom: 2.2rem; max-width: 1480px; }
 
-    /* Tighten Streamlit vertical widget spacing */
+    /* Vertical breathing room while keeping horizontal columns intact */
     div[data-testid="stVerticalBlock"] > div {
-        gap: 0.45rem;
+        gap: 0.62rem;
     }
 
     /* Equal-height simulation cards */
@@ -38,10 +39,11 @@ st.markdown("""
     .st-key-flare_sim_card > div[data-testid="stVerticalBlock"],
     .st-key-pass_sim_card > div[data-testid="stVerticalBlock"] {
         height: 100%;
-        min-height: 112px;
+        min-height: 128px;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
+        padding: 4px 2px;
     }
 
     /* Prevent accidental text selection/drag interception on control labels & buttons */
@@ -57,144 +59,163 @@ st.markdown("""
         position: relative;
         z-index: 5;
         cursor: pointer;
-        border: 1px solid #2c303a;
-        background-color: #161920;
-        color: #eceff4;
+        border: 1px solid #323743;
+        background-color: #171b23;
+        color: #f0f3f8;
         font-family: "JetBrains Mono", "Consolas", monospace;
-        font-size: 0.8rem;
-        height: 40px;
+        font-size: 0.88rem;
+        font-weight: 600;
+        height: 46px;
     }
     div[data-testid="stButton"] button:hover {
-        border-color: #4f586b;
-        background-color: #1d212a;
+        border-color: #6b9ac4;
+        background-color: #1f2530;
     }
 
-    /* Compact control labels */
+    /* Slightly larger widget labels */
     div[data-testid="stSelectbox"] label p,
     div[data-testid="stSlider"] label p,
     div[data-testid="stToggle"] label p {
         font-family: "JetBrains Mono", "Consolas", monospace !important;
-        font-size: 0.72rem !important;
-        color: #9aa1ae !important;
+        font-size: 0.8rem !important;
+        color: #aab2c0 !important;
     }
 
     div[data-testid="stMetric"] {
         background-color: #131519;
-        border: 1px solid #252830;
-        border-radius: 2px;
-        padding: 10px 14px;
+        border: 1px solid #262a33;
+        border-radius: 3px;
+        padding: 14px 16px;
     }
     div[data-testid="stMetricLabel"] p {
-        color: #848a96 !important;
+        color: #8c93a2 !important;
         font-family: "JetBrains Mono", "Consolas", monospace !important;
-        font-size: 0.72rem !important;
+        font-size: 0.78rem !important;
         text-transform: uppercase;
         letter-spacing: 0.05em;
     }
     div[data-testid="stMetricValue"] {
-        color: #eceff4 !important;
+        color: #f0f3f8 !important;
         font-family: "JetBrains Mono", "Consolas", monospace !important;
-        font-size: 1.45rem !important;
+        font-size: 1.68rem !important;
         font-weight: 600 !important;
         font-variant-numeric: tabular-nums;
     }
     div[data-testid="stMetricDelta"] svg { display: none; }
     div[data-testid="stMetricDelta"] div {
-        color: #848a96 !important;
+        color: #939aa8 !important;
         font-family: "JetBrains Mono", "Consolas", monospace !important;
-        font-size: 0.74rem !important;
+        font-size: 0.8rem !important;
     }
 
     .ops-section-hdr {
         font-family: "JetBrains Mono", "Consolas", monospace;
-        font-size: 0.72rem;
-        color: #7c828e;
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: #8c93a2;
         text-transform: uppercase;
         letter-spacing: 0.08em;
-        border-bottom: 1px solid #22252c;
-        padding-bottom: 4px;
-        margin-top: 10px;
-        margin-bottom: 6px;
+        border-bottom: 1px solid #242832;
+        padding-bottom: 6px;
+        margin-top: 14px;
+        margin-bottom: 8px;
     }
 
     .ctrl-sub-hdr {
         font-family: "JetBrains Mono", "Consolas", monospace;
-        font-size: 0.7rem;
-        color: #8c93a0;
+        font-size: 0.78rem;
+        color: #9ba3b2;
         text-transform: uppercase;
         letter-spacing: 0.06em;
-        margin-bottom: 2px;
+        margin-bottom: 4px;
     }
 
+    /* Visually distinct Operator Guide callouts below each section */
     .inline-guide {
-        background-color: #12151b;
-        border-left: 2px solid #4c647d;
-        border-top: 1px solid #1e222b;
-        border-right: 1px solid #1e222b;
-        border-bottom: 1px solid #1e222b;
-        border-radius: 2px;
-        padding: 8px 12px;
-        margin-top: 4px;
-        margin-bottom: 6px;
-        font-size: 0.78rem;
-        line-height: 1.45;
-        color: #b4bcc9;
+        background: linear-gradient(90deg, rgba(107, 154, 196, 0.14) 0%, rgba(23, 30, 41, 0.92) 100%);
+        border-left: 3px solid #6b9ac4;
+        border-top: 1px dashed rgba(128, 168, 206, 0.35);
+        border-right: 1px dashed rgba(128, 168, 206, 0.35);
+        border-bottom: 1px dashed rgba(128, 168, 206, 0.35);
+        border-radius: 3px;
+        padding: 11px 15px;
+        margin-top: 6px;
+        margin-bottom: 10px;
+        font-size: 0.88rem;
+        line-height: 1.55;
+        color: #cbd3e0;
     }
-    .inline-guide b { color: #e2e7f0; }
+    .guide-pill {
+        display: inline-block;
+        background-color: rgba(107, 154, 196, 0.22);
+        color: #9bc5ea;
+        border: 1px solid rgba(107, 154, 196, 0.45);
+        font-family: "JetBrains Mono", "Consolas", monospace;
+        font-size: 0.68rem;
+        font-weight: 700;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+        padding: 1px 6px;
+        border-radius: 2px;
+        margin-right: 8px;
+        vertical-align: 1px;
+    }
+    .inline-guide b { color: #f2f5fa; }
     .inline-guide code {
         font-family: "JetBrains Mono", "Consolas", monospace;
-        font-size: 0.72rem;
-        color: #d8dce3;
-        background-color: #1a1e26;
-        padding: 1px 4px;
+        font-size: 0.79rem;
+        color: #e6ecf5;
+        background-color: #202836;
+        border: 1px solid #323e52;
+        padding: 1px 5px;
         border-radius: 2px;
     }
 
     .strip-3 {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
-        border: 1px solid #252830;
+        border: 1px solid #262a33;
         background-color: #131519;
-        border-radius: 2px;
-        margin-bottom: 6px;
+        border-radius: 3px;
+        margin-bottom: 8px;
     }
     .strip-7 {
         display: grid;
         grid-template-columns: repeat(7, 1fr);
-        border: 1px solid #252830;
+        border: 1px solid #262a33;
         background-color: #131519;
-        border-radius: 2px;
-        margin-bottom: 6px;
+        border-radius: 3px;
+        margin-bottom: 8px;
     }
     .cell {
-        padding: 8px 12px;
-        border-right: 1px solid #22252c;
+        padding: 11px 14px;
+        border-right: 1px solid #232730;
         font-family: "JetBrains Mono", "Consolas", monospace;
         font-variant-numeric: tabular-nums;
     }
     .cell:last-child { border-right: none; }
     .cell-k {
-        color: #7c828e;
-        font-size: 0.67rem;
+        color: #888f9e;
+        font-size: 0.73rem;
         text-transform: uppercase;
         letter-spacing: 0.04em;
     }
     .cell-v {
-        color: #e2e6ed;
-        font-size: 0.84rem;
+        color: #eef2f7;
+        font-size: 0.96rem;
         font-weight: 600;
-        margin-top: 2px;
+        margin-top: 4px;
     }
     .st-nom { color: #7fb08a; }
     .st-warn { color: #d4a054; }
     .st-crit { color: #d96b6b; }
 
     .pkt-box {
-        height: 330px;
+        height: 370px;
         background-color: #131519;
-        border: 1px solid #252830;
-        border-radius: 2px;
-        padding: 10px 14px;
+        border: 1px solid #262a33;
+        border-radius: 3px;
+        padding: 13px 16px;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
@@ -204,40 +225,40 @@ st.markdown("""
         display: flex;
         justify-content: space-between;
         align-items: center;
-        border-bottom: 1px solid #22252c;
-        padding-bottom: 6px;
-        margin-bottom: 6px;
+        border-bottom: 1px solid #232730;
+        padding-bottom: 8px;
+        margin-bottom: 8px;
         font-family: "JetBrains Mono", "Consolas", monospace;
-        font-size: 0.72rem;
+        font-size: 0.8rem;
     }
     .pkt-row {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding: 4px 0;
-        border-bottom: 1px solid #1b1e24;
-        font-size: 0.78rem;
+        padding: 6px 0;
+        border-bottom: 1px solid #1c2028;
+        font-size: 0.86rem;
     }
     .pkt-row:last-child { border-bottom: none; }
-    .pkt-k { color: #8b909a; }
+    .pkt-k { color: #969dab; }
     .pkt-v {
         font-family: "JetBrains Mono", "Consolas", monospace;
-        color: #e2e6ed;
+        color: #eef2f7;
         font-weight: 500;
         font-variant-numeric: tabular-nums;
     }
     .pkt-feed {
-        margin-top: 6px;
-        padding-top: 6px;
-        border-top: 1px solid #22252c;
-        height: 76px;
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px solid #232730;
+        height: 88px;
         overflow-y: auto;
         font-family: "JetBrains Mono", "Consolas", monospace;
-        font-size: 0.7rem;
-        color: #7c828e;
+        font-size: 0.76rem;
+        color: #888f9e;
     }
     .pkt-feed-line {
-        padding: 1px 0;
+        padding: 2px 0;
         display: flex;
         justify-content: space-between;
     }
@@ -260,7 +281,10 @@ GS_ALT_KM = 0.05
 
 def guide_note(text: str):
     if st.session_state.get("show_guide", False):
-        st.markdown(f'<div class="inline-guide">{text}</div>', unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="inline-guide"><span class="guide-pill">Guide Note</span>{text}</div>',
+            unsafe_allow_html=True
+        )
 
 
 @st.cache_resource
@@ -500,9 +524,9 @@ if "show_guide" not in st.session_state:
 col_title, col_guide_btn, col_clock = st.columns([2.7, 0.85, 1.85], vertical_alignment="center")
 with col_title:
     st.markdown(
-        "<div style='font-family:\"JetBrains Mono\",Consolas,monospace; font-size:1.2rem; font-weight:700; color:#eceff4; letter-spacing:0.03em; line-height:1.25;'>"
+        "<div style='font-family:\"JetBrains Mono\",Consolas,monospace; font-size:1.38rem; font-weight:700; color:#f0f3f8; letter-spacing:0.03em; line-height:1.25;'>"
         "SOLARIA-3U // RSOC GROUND CONTROL</div>"
-        "<div style='font-family:\"JetBrains Mono\",Consolas,monospace; font-size:0.75rem; color:#7c828e; margin-top:4px;'>"
+        "<div style='font-family:\"JetBrains Mono\",Consolas,monospace; font-size:0.84rem; color:#8c93a2; margin-top:5px;'>"
         "550 km Dawn-Dusk Sun-Synchronous Orbit &bull; Onboard Flare AI &amp; Store-and-Forward Downlink to Adelaide"
         "</div>",
         unsafe_allow_html=True
@@ -516,20 +540,20 @@ with col_guide_btn:
 with col_clock:
     components.html("""
         <div style="
-            background:#131519; border:1px solid #252830; border-radius:2px;
-            padding:10px 16px; font-family:'JetBrains Mono',Consolas,monospace;
+            background:#131519; border:1px solid #262a33; border-radius:3px;
+            padding:12px 18px; font-family:'JetBrains Mono',Consolas,monospace;
             display:flex; justify-content:space-between; align-items:center;
             color:#d8dce3; font-variant-numeric:tabular-nums;
             pointer-events:none; user-select:none;
         ">
             <div>
-                <div style="color:#7c828e; font-size:10px; letter-spacing:0.06em;">UTC / ADELAIDE</div>
-                <div id="utc_clock" style="font-weight:700; color:#eceff4; font-size:13.5px; margin-top:2px;">--:--:-- UTC</div>
-                <div id="adl_clock" style="font-weight:600; color:#9bb0c1; font-size:12px; margin-top:2px;">--:--:-- ACDT</div>
+                <div style="color:#8c93a2; font-size:11px; letter-spacing:0.06em;">UTC / ADELAIDE</div>
+                <div id="utc_clock" style="font-weight:700; color:#f0f3f8; font-size:15px; margin-top:3px;">--:--:-- UTC</div>
+                <div id="adl_clock" style="font-weight:600; color:#9bb0c1; font-size:13px; margin-top:3px;">--:--:-- ACDT</div>
             </div>
             <div style="text-align:right;">
-                <div style="color:#7c828e; font-size:10px; letter-spacing:0.06em;">POLL</div>
-                <div id="poll_cd" style="font-weight:700; color:#7fb08a; font-size:15px; margin-top:3px;">60s</div>
+                <div style="color:#8c93a2; font-size:11px; letter-spacing:0.06em;">POLL</div>
+                <div id="poll_cd" style="font-weight:700; color:#7fb08a; font-size:17px; margin-top:4px;">60s</div>
             </div>
         </div>
         <script>
@@ -551,7 +575,7 @@ with col_clock:
             tick();
             setInterval(tick, 1000);
         </script>
-    """, height=80)
+    """, height=92)
 
 guide_note(
     "<b>Mission &amp; Clock Header:</b> <b>SOLARIA-3U</b> models a 3U space-weather CubeSat in a <b>550 km Dawn-Dusk Sun-Synchronous Orbit</b> (an orbit tuned using Earth's equatorial bulge—called <code>J2</code>—so the orbital plane stays aligned with the day-night boundary for steady solar power and thermal stability). "
@@ -835,7 +859,7 @@ def render_mission_console():
 
         flux_line = alt.Chart(plot_df).mark_line(
             color="#d96b6b" if inject_flare else "#9bb0c1",
-            strokeWidth=1.8
+            strokeWidth=2.0
         ).encode(
             x=alt.X(
                 "UTC:T",
@@ -844,32 +868,32 @@ def render_mission_console():
                     format="%H:%M",
                     gridColor="#1b1e24",
                     domainColor="#2c303a",
-                    labelColor="#7c828e",
-                    titleColor="#7c828e"
+                    labelColor="#8c93a2",
+                    titleColor="#8c93a2"
                 )
             ),
             y=alt.Y(
                 "Flux:Q",
                 scale=alt.Scale(type="log", domain=[1e-8, 1e-3]),
-                axis=alt.Axis(format=".0e", title="Flux (W/m²)", gridColor="#1b1e24", domainColor="#2c303a", labelColor="#7c828e", titleColor="#7c828e")
+                axis=alt.Axis(format=".0e", title="Flux (W/m²)", gridColor="#1b1e24", domainColor="#2c303a", labelColor="#8c93a2", titleColor="#8c93a2")
             ),
             tooltip=[alt.Tooltip("UTC:T", format="%H:%M UTC"), alt.Tooltip("Flux:Q", format=".2e")]
         )
-        rules = alt.Chart(thresholds).mark_rule(strokeDash=[3, 3], strokeWidth=1.0).encode(y="Value:Q", color=alt.Color("Color:N", scale=None))
-        labels = alt.Chart(thresholds).mark_text(align="left", dx=4, dy=-5, fontSize=10, font="monospace").encode(x=alt.value(0), y="Value:Q", text="Level:N", color=alt.Color("Color:N", scale=None))
+        rules = alt.Chart(thresholds).mark_rule(strokeDash=[3, 3], strokeWidth=1.1).encode(y="Value:Q", color=alt.Color("Color:N", scale=None))
+        labels = alt.Chart(thresholds).mark_text(align="left", dx=5, dy=-6, fontSize=11, font="monospace").encode(x=alt.value(0), y="Value:Q", text="Level:N", color=alt.Color("Color:N", scale=None))
 
-        now_rule = alt.Chart(now_marker_df).mark_rule(strokeDash=[3, 3], strokeWidth=1.2, color="#ff4d4d").encode(x="UTC:T")
+        now_rule = alt.Chart(now_marker_df).mark_rule(strokeDash=[3, 3], strokeWidth=1.3, color="#ff4d4d").encode(x="UTC:T")
         now_pt = alt.Chart(now_marker_df).mark_point(
-            size=80, filled=True,
+            size=90, filled=True,
             color="#ff4d4d",
-            stroke="#ffffff", strokeWidth=1.4
+            stroke="#ffffff", strokeWidth=1.5
         ).encode(x="UTC:T", y="Flux:Q")
         now_txt = alt.Chart(now_marker_df).mark_text(
-            align="right", dx=-8, dy=-10, fontSize=10, font="monospace", fontWeight="bold", color="#ff7b7b"
+            align="right", dx=-8, dy=-11, fontSize=11, font="monospace", fontWeight="bold", color="#ff7b7b"
         ).encode(x="UTC:T", y="Flux:Q", text="Label:N")
 
         layers = flux_line + rules + labels + now_rule + now_pt + now_txt
-        st.altair_chart(layers.properties(height=330).configure_view(stroke="#252830", fill="#111317"), use_container_width=True)
+        st.altair_chart(layers.properties(height=370).configure_view(stroke="#262a33", fill="#111317"), use_container_width=True)
         guide_note(
             "<b>X-Ray Flux Trace:</b> Six-hour solar X-ray intensity on a logarithmic scale (each grid step is 10x larger). Dashed horizontal lines mark <b>C</b>, <b>M</b>, and <b>X</b> flare thresholds; the red marker shows the current UTC reading."
         )
@@ -877,7 +901,7 @@ def render_mission_console():
     with col_json:
         st.markdown('<div class="ops-section-hdr">04 // Downlink Frame</div>', unsafe_allow_html=True)
         prio_cls = "st-crit" if is_alert else "st-nom"
-        tx_state_str = f"TX -> ADL" if link_active else f"BUFFERED ({buffered_count})"
+        tx_state_str = "TX -> ADL" if link_active else f"BUFFERED ({buffered_count})"
 
         feed_lines = []
         for item in reversed(st.session_state.packet_stream):
@@ -894,7 +918,7 @@ def render_mission_console():
             <div class="pkt-box">
                 <div>
                     <div class="pkt-top-bar">
-                        <span style="color:#eceff4; font-weight:700;">#{st.session_state.frame_seq:04d} ({tx_state_str})</span>
+                        <span style="color:#f0f3f8; font-weight:700;">#{st.session_state.frame_seq:04d} ({tx_state_str})</span>
                         <span class="{prio_cls}" style="font-weight:700;">{res["priority"]}</span>
                     </div>
                     <div class="pkt-row"><span class="pkt-k">Sample</span><span class="pkt-v">{res["sample_utc"]}</span></div>
@@ -916,20 +940,20 @@ def render_mission_console():
     force_dl_js = "true" if force_downlink else "false"
     components.html(f"""
         <div id="geo_bar" style="
-            background:#0d1218; border:1px solid #252830; border-radius:2px; padding:8px 10px;
+            background:#0d1218; border:1px solid #262a33; border-radius:3px; padding:10px 12px;
             font-family:'JetBrains Mono',Consolas,monospace; color:#cfd4dc;
         ">
             <div style="
                 display:flex; justify-content:space-between; align-items:center;
-                font-size:11px; padding-bottom:6px; margin-bottom:8px;
+                font-size:12px; padding-bottom:8px; margin-bottom:10px;
                 border-bottom:1px solid #1e242e; font-variant-numeric:tabular-nums;
             ">
                 <span id="gtrack_subsat">SOLARIA-3U // --.-°, ---.-°</span>
                 <span id="gtrack_pass">RSOC ADL (-34.9203°S, 138.6086°E) // EL --.-°</span>
             </div>
-            <div id="geo_split" style="display:flex; gap:12px; align-items:flex-start; width:100%;">
+            <div id="geo_split" style="display:flex; gap:14px; align-items:flex-start; width:100%;">
                 <div style="flex:0 0 auto;"><canvas id="map_canvas" style="display:block; border:1px solid #1d242e;"></canvas></div>
-                <div style="flex:1 1 0; min-width:220px;"><canvas id="globe_canvas" style="display:block; width:100%; border:1px solid #1d242e;"></canvas></div>
+                <div style="flex:1 1 0; min-width:240px;"><canvas id="globe_canvas" style="display:block; width:100%; border:1px solid #1d242e;"></canvas></div>
             </div>
         </div>
 
@@ -992,24 +1016,24 @@ def render_mission_console():
                     .catch(() => {{}});
             }}
 
-            let mapW = 780, mapH = 390, globeW = 360, globeH = 390;
+            let mapW = 840, mapH = 420, globeW = 390, globeH = 420;
 
             function resize() {{
                 const wrap = document.getElementById('geo_bar');
-                const availW = Math.max(360, (wrap ? wrap.clientWidth - 22 : 1200));
+                const availW = Math.max(360, (wrap ? wrap.clientWidth - 26 : 1240));
                 const isStacked = availW < 780;
                 document.getElementById('geo_split').style.flexDirection = isStacked ? 'column' : 'row';
 
                 if (isStacked) {{
-                    const maxH = 380;
+                    const maxH = 410;
                     if (availW >= maxH * 2) {{ mapH = maxH; mapW = maxH * 2; }}
                     else {{ mapW = availW; mapH = Math.floor(availW / 2); }}
-                    globeW = availW; globeH = 340;
+                    globeW = availW; globeH = 370;
                 }} else {{
-                    const maxH = 390;
+                    const maxH = 420;
                     mapW = Math.min(maxH * 2, Math.floor(availW * 0.64));
                     mapH = Math.floor(mapW / 2);
-                    globeW = Math.max(240, availW - mapW - 14);
+                    globeW = Math.max(250, availW - mapW - 16);
                     globeH = mapH;
                 }}
 
@@ -1112,16 +1136,16 @@ def render_mission_console():
             function drawSatMarker(ctx, x, y, radius) {{
                 ctx.save();
                 ctx.beginPath();
-                ctx.arc(x, y, radius + 2.2, 0, Math.PI * 2);
+                ctx.arc(x, y, radius + 2.4, 0, Math.PI * 2);
                 ctx.strokeStyle = 'rgba(12, 17, 24, 0.85)';
-                ctx.lineWidth = 2.0;
+                ctx.lineWidth = 2.2;
                 ctx.stroke();
 
                 ctx.beginPath();
                 ctx.arc(x, y, radius, 0, Math.PI * 2);
                 ctx.fillStyle = SAT_FILL;
                 ctx.fill();
-                ctx.lineWidth = 1.6;
+                ctx.lineWidth = 1.7;
                 ctx.strokeStyle = '#ffffff';
                 ctx.stroke();
                 ctx.restore();
@@ -1143,7 +1167,7 @@ def render_mission_console():
                 globeCtx.fillRect(0, 0, globeW, globeH);
 
                 const cx = globeW * 0.5, cy = globeH * 0.52;
-                const r = Math.max(52, Math.min(globeW, globeH) * 0.36);
+                const r = Math.max(56, Math.min(globeW, globeH) * 0.37);
 
                 const grad = globeCtx.createRadialGradient(cx - r * 0.32, cy - r * 0.32, r * 0.08, cx, cy, r);
                 grad.addColorStop(0, '#1b2b3d'); grad.addColorStop(0.75, '#0f1926'); grad.addColorStop(1, '#080d14');
@@ -1173,7 +1197,7 @@ def render_mission_console():
                         globeCtx.fillStyle = 'rgba(72, 98, 86, 0.52)';
                         globeCtx.fill();
                         globeCtx.strokeStyle = 'rgba(205, 224, 214, 0.80)';
-                        globeCtx.lineWidth = 1.05;
+                        globeCtx.lineWidth = 1.1;
                         globeCtx.stroke();
                     }}
                 }}
@@ -1185,7 +1209,7 @@ def render_mission_console():
                     const pt = project3D(p.lat, p.lon, cur.lat, cur.lon, cx, cy, r, 1.05);
                     if (prevArc && Math.hypot(pt.x - prevArc.x, pt.y - prevArc.y) < r * 0.6) {{
                         globeCtx.strokeStyle = dt <= 0 ? 'rgba(120, 205, 235, 0.78)' : (IS_ALERT ? 'rgba(255, 95, 95, 0.90)' : 'rgba(255, 214, 82, 0.90)');
-                        globeCtx.lineWidth = 1.5;
+                        globeCtx.lineWidth = 1.6;
                         globeCtx.beginPath(); globeCtx.moveTo(prevArc.x, prevArc.y); globeCtx.lineTo(pt.x, pt.y); globeCtx.stroke();
                     }}
                     prevArc = pt;
@@ -1195,13 +1219,13 @@ def render_mission_console():
                 if (gsPt.visible) {{
                     globeCtx.fillStyle = '#eceff4';
                     globeCtx.beginPath();
-                    globeCtx.moveTo(gsPt.x, gsPt.y - 4); globeCtx.lineTo(gsPt.x + 4, gsPt.y);
-                    globeCtx.lineTo(gsPt.x, gsPt.y + 4); globeCtx.lineTo(gsPt.x - 4, gsPt.y);
+                    globeCtx.moveTo(gsPt.x, gsPt.y - 4.5); globeCtx.lineTo(gsPt.x + 4.5, gsPt.y);
+                    globeCtx.lineTo(gsPt.x, gsPt.y + 4.5); globeCtx.lineTo(gsPt.x - 4.5, gsPt.y);
                     globeCtx.closePath(); globeCtx.fill();
                 }}
 
                 const satPt = project3D(cur.lat, cur.lon, cur.lat, cur.lon, cx, cy, r, 1.06);
-                drawSatMarker(globeCtx, satPt.x, satPt.y, 6.0);
+                drawSatMarker(globeCtx, satPt.x, satPt.y, 6.5);
             }}
 
             function draw() {{
@@ -1221,26 +1245,26 @@ def render_mission_console():
                             prevPt = {{ x: x, y: y }};
                         }}
                         mapCtx.fillStyle = 'rgba(72, 98, 86, 0.48)'; mapCtx.fill();
-                        mapCtx.strokeStyle = 'rgba(205, 224, 214, 0.82)'; mapCtx.lineWidth = 1.1; mapCtx.stroke();
+                        mapCtx.strokeStyle = 'rgba(205, 224, 214, 0.82)'; mapCtx.lineWidth = 1.15; mapCtx.stroke();
                     }}
 
                     const nowSec = Date.now() / 1000;
                     const cur = satStateAt(nowSec);
                     const activePass = cur.inAos || FORCE_DL;
 
-                    draw2DTrack(-PERIOD_S * 1.0, 0, 30, 'rgba(120, 205, 235, 0.75)', 1.45, nowSec);
-                    draw2DTrack(0, PERIOD_S * 1.0, 30, IS_ALERT ? 'rgba(255, 95, 95, 0.90)' : 'rgba(255, 214, 82, 0.90)', 1.55, nowSec);
+                    draw2DTrack(-PERIOD_S * 1.0, 0, 30, 'rgba(120, 205, 235, 0.75)', 1.5, nowSec);
+                    draw2DTrack(0, PERIOD_S * 1.0, 30, IS_ALERT ? 'rgba(255, 95, 95, 0.90)' : 'rgba(255, 214, 82, 0.90)', 1.6, nowSec);
                     drawSphericalFootprint(MIN_EL);
 
                     const gsX = lonToX(GS_LON), gsY = latToY(GS_LAT);
                     mapCtx.fillStyle = '#eceff4';
                     mapCtx.beginPath();
-                    mapCtx.moveTo(gsX, gsY - 5); mapCtx.lineTo(gsX + 5, gsY);
-                    mapCtx.lineTo(gsX, gsY + 5); mapCtx.lineTo(gsX - 5, gsY);
+                    mapCtx.moveTo(gsX, gsY - 5.5); mapCtx.lineTo(gsX + 5.5, gsY);
+                    mapCtx.lineTo(gsX, gsY + 5.5); mapCtx.lineTo(gsX - 5.5, gsY);
                     mapCtx.closePath(); mapCtx.fill();
 
                     const satX = lonToX(cur.lon), satY = latToY(cur.lat);
-                    drawSatMarker(mapCtx, satX, satY, 6.0);
+                    drawSatMarker(mapCtx, satX, satY, 6.5);
 
                     const latStr = (cur.lat >= 0 ? '+' : '') + cur.lat.toFixed(1) + '°';
                     const lonStr = (cur.lon >= 0 ? '+' : '') + cur.lon.toFixed(1) + '°';
@@ -1251,14 +1275,14 @@ def render_mission_console():
                     draw3DGlobe(cur, nowSec);
                 }} catch (err) {{
                     mapCtx.fillStyle = '#d96b6b';
-                    mapCtx.font = '11px "JetBrains Mono", Consolas, monospace';
+                    mapCtx.font = '12px "JetBrains Mono", Consolas, monospace';
                     mapCtx.fillText('GROUND TRACK ERROR: ' + err.message, 12, 24);
                 }}
                 requestAnimationFrame(draw);
             }}
             requestAnimationFrame(draw);
         </script>
-    """, height=475)
+    """, height=525)
 
     guide_note(
         "<b>Ground Track &amp; 3D Globe:</b> The left map shows the satellite's path over Earth (blue = past orbit, gold/red = upcoming orbit), the red circle is the current satellite position, the white diamond is Adelaide, and the dashed ring shows the ground visibility footprint at a <code>7°</code> minimum look angle. "
