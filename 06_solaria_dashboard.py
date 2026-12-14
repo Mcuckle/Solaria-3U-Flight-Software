@@ -1098,6 +1098,376 @@ def render_mission_console():
             "<b>AI Verdict</b> &amp; confidence, <b>Packet</b> byte size &amp; compression savings, and recent packet stream entries below."
         )
 
+    # 550 km Dawn-Dusk J2 SSO Ground Track + 3D Globe
+    st.markdown('<div class="ops-section-hdr">550 km Dawn-Dusk J2 SSO Ground Track &amp; 3D Globe</div>', unsafe_allow_html=True)
+    alert_js = "true" if is_alert else "false"
+    force_dl_js = "true" if force_downlink else "false"
+    components.html(f"""
+        <div id="geo_bar" style="
+            background:#0d1218; border:1px solid #262a33; border-radius:3px; padding:10px 12px;
+            font-family:'JetBrains Mono',Consolas,monospace; color:#cfd4dc;
+        ">
+            <div style="
+                display:flex; justify-content:space-between; align-items:center;
+                font-size:12px; padding-bottom:8px; margin-bottom:10px;
+                border-bottom:1px solid #1e242e; font-variant-numeric:tabular-nums;
+            ">
+                <span id="gtrack_subsat">SOLARIA-3U // --.-°, ---.-°</span>
+                <span id="gtrack_pass">RSOC ADL (-34.9203°S, 138.6086°E) // EL --.-°</span>
+            </div>
+            <div id="geo_split" style="display:flex; gap:14px; align-items:flex-start; width:100%;">
+                <div style="flex:0 0 auto;"><canvas id="map_canvas" style="display:block; border:1px solid #1d242e;"></canvas></div>
+                <div style="flex:1 1 0; min-width:240px;"><canvas id="globe_canvas" style="display:block; width:100%; border:1px solid #1d242e;"></canvas></div>
+            </div>
+        </div>
+
+        <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+        <script>
+            const mapCanvas = document.getElementById('map_canvas');
+            const mapCtx = mapCanvas.getContext('2d');
+            const globeCanvas = document.getElementById('globe_canvas');
+            const globeCtx = globeCanvas.getContext('2d');
+            const subsatEl = document.getElementById('gtrack_subsat');
+            const passEl = document.getElementById('gtrack_pass');
+
+            const R_EARTH = {R_EARTH_KM};
+            const SMA = {SMA_KM};
+            const INC = {INC_DEG} * Math.PI / 180;
+            const MU = {MU_KM3_S2};
+            const J2_C = {J2};
+            const MIN_EL = {MIN_ELEV_DEG};
+            const GS_LAT = {GS_LAT_DEG};
+            const GS_LON = {GS_LON_DEG};
+            const GS_ALT = {GS_ALT_KM};
+            const IS_ALERT = {alert_js};
+            const FORCE_DL = {force_dl_js};
+            const SAT_FILL = '#ff4d4d';
+
+            const N_KEP = Math.sqrt(MU / Math.pow(SMA, 3));
+            const RAAN_DOT = -1.5 * N_KEP * J2_C * Math.pow(R_EARTH / SMA, 2) * Math.cos(INC);
+            const U_DOT = N_KEP * (1.0 + 1.5 * J2_C * Math.pow(R_EARTH / SMA, 2) * (4.0 - 5.0 * Math.pow(Math.sin(INC), 2)));
+            const PERIOD_S = (2.0 * Math.PI) / U_DOT;
+
+            const FALLBACK_RINGS = [
+                [[114.1,-22.0],[115.2,-20.8],[117.1,-20.5],[119.2,-20.2],[121.4,-18.8],[122.3,-17.9],[123.5,-16.5],[124.8,-15.3],[126.2,-14.1],[127.8,-14.3],[129.0,-14.8],[130.3,-12.5],[131.3,-11.4],[132.8,-11.7],[134.8,-12.1],[136.3,-12.3],[136.9,-13.9],[136.1,-15.4],[137.4,-16.6],[139.2,-17.4],[140.8,-17.5],[141.6,-16.3],[141.5,-14.2],[141.8,-12.4],[142.5,-10.7],[143.3,-12.1],[144.8,-14.2],[145.6,-15.8],[146.3,-18.0],[148.2,-19.8],[149.6,-21.4],[151.2,-23.4],[152.8,-25.5],[153.5,-28.0],[153.1,-30.8],[151.8,-33.2],[150.8,-35.2],[149.9,-37.4],[148.2,-38.5],[146.2,-38.6],[144.4,-38.3],[142.4,-38.5],[140.2,-38.0],[138.6,-35.6],[137.8,-35.1],[137.3,-34.2],[136.1,-34.9],[135.2,-33.6],[133.5,-32.2],[131.4,-31.6],[129.0,-31.8],[126.2,-32.4],[123.6,-33.9],[121.2,-34.0],[118.4,-35.0],[116.1,-34.5],[115.1,-33.5],[115.6,-31.5],[114.6,-28.8],[113.6,-26.1],[114.1,-22.0]],
+                [[144.7,-40.8],[148.3,-41.2],[148.1,-42.7],[146.9,-43.5],[145.3,-42.9],[144.7,-40.8]],
+                [[172.7,-34.4],[175.8,-36.8],[178.4,-38.7],[176.1,-40.5],[174.8,-41.4],[173.8,-40.2],[172.8,-38.2],[172.7,-34.4]],
+                [[174.1,-41.3],[172.8,-42.9],[170.3,-44.4],[168.4,-46.3],[166.8,-45.2],[168.8,-43.2],[171.6,-41.9],[174.1,-41.3]],
+                [[131.2,-1.0],[136.8,-2.2],[142.6,-3.1],[147.8,-6.5],[150.5,-8.6],[148.6,-10.3],[143.5,-8.3],[138.0,-8.2],[132.4,-2.4],[131.2,-1.0]],
+                [[26.5,41.0],[29.0,41.0],[35.8,36.2],[35.0,33.8],[32.5,31.2],[34.5,29.5],[38.2,24.2],[43.2,12.8],[47.5,14.2],[54.5,17.2],[59.5,20.5],[56.5,25.5],[48.5,29.8],[61.5,25.1],[66.8,24.8],[72.8,19.0],[77.5,8.2],[80.3,13.2],[87.8,21.8],[92.2,20.8],[94.5,16.2],[99.8,7.0],[101.3,3.2],[103.8,1.3],[100.5,13.5],[105.0,8.6],[109.2,13.8],[106.5,20.5],[114.2,22.3],[119.8,26.2],[121.8,30.8],[122.0,35.0],[119.2,39.0],[126.5,37.5],[129.2,35.2],[131.5,42.8],[140.5,51.5],[156.5,51.2],[162.5,59.5],[178.0,66.5],[168.0,69.5],[135.0,71.5],[100.0,73.0],[68.0,68.5],[42.0,66.0],[30.0,60.0],[28.0,52.0],[26.5,41.0]],
+                [[-17.2,14.8],[-14.5,10.5],[-8.2,4.6],[-4.0,5.2],[2.5,6.2],[9.5,4.2],[10.0,-1.0],[11.8,-4.5],[12.2,-12.5],[16.5,-25.0],[18.4,-33.9],[20.0,-34.8],[26.0,-33.6],[32.8,-26.5],[35.2,-22.0],[40.5,-11.0],[40.2,-3.5],[43.5,11.8],[51.2,11.8],[42.5,15.5],[37.0,22.0],[32.3,31.2],[25.0,32.5],[15.0,35.5],[10.0,37.0],[5.0,35.8],[-5.6,35.9],[-12.0,28.0],[-17.2,14.8]],
+                [[43.5,-25.0],[47.2,-25.0],[49.5,-15.5],[48.5,-12.2],[46.0,-16.5],[43.8,-22.0],[43.5,-25.0]],
+                [[-9.2,38.7],[-9.0,43.5],[-1.8,43.4],[-4.5,48.4],[1.5,51.0],[8.5,53.6],[8.2,56.5],[12.5,55.5],[18.0,54.5],[28.0,60.2],[25.0,65.5],[16.5,62.0],[5.0,59.5],[14.0,67.5],[31.0,70.5],[42.0,66.0],[30.0,60.0],[28.0,45.0],[36.5,45.0],[41.0,41.5],[29.0,41.0],[23.5,40.0],[22.2,37.2],[18.0,40.5],[15.2,40.8],[12.5,42.0],[14.5,45.5],[8.8,44.2],[3.0,42.5],[-5.6,36.0],[-9.2,38.7]],
+                [[-166.5,54.5],[-152.0,59.5],[-139.0,59.5],[-125.0,49.0],[-124.2,40.5],[-117.2,32.5],[-110.5,24.2],[-105.2,20.5],[-97.0,18.8],[-91.0,18.5],[-87.0,21.3],[-83.5,14.5],[-78.0,8.2],[-86.5,12.5],[-92.5,15.0],[-97.0,25.8],[-89.0,29.2],[-82.5,27.5],[-80.2,25.3],[-77.0,34.8],[-74.0,40.5],[-67.0,44.8],[-53.0,47.5],[-56.0,51.5],[-64.5,60.5],[-79.0,55.0],[-88.0,56.5],[-94.5,58.8],[-82.0,68.5],[-110.0,68.5],[-140.0,69.5],[-165.0,68.5],[-168.0,65.5],[-166.5,54.5]],
+                [[-71.5,11.8],[-61.5,10.5],[-51.5,2.5],[-44.5,-2.5],[-35.0,-5.8],[-38.8,-13.0],[-43.2,-22.9],[-53.5,-33.5],[-62.0,-39.0],[-67.5,-48.5],[-66.5,-54.5],[-73.5,-53.0],[-75.0,-47.0],[-71.6,-33.0],[-70.5,-20.0],[-81.2,-4.5],[-77.5,5.0],[-71.5,11.8]]
+            ];
+
+            let worldRings = FALLBACK_RINGS;
+            try {{
+                const cached = localStorage.getItem('solaria_world_rings_v1');
+                if (cached) {{
+                    const parsed = JSON.parse(cached);
+                    if (Array.isArray(parsed) && parsed.length > 20) worldRings = parsed;
+                }}
+            }} catch (e) {{}}
+
+            if (worldRings === FALLBACK_RINGS && typeof topojson !== 'undefined') {{
+                fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json')
+                    .then(r => r.ok ? r.json() : Promise.reject())
+                    .then(topo => {{
+                        const geo = topojson.feature(topo, topo.objects.countries);
+                        const rings = [];
+                        for (const feat of geo.features) {{
+                            const g = feat.geometry;
+                            if (!g) continue;
+                            if (g.type === 'Polygon') for (const ring of g.coordinates) rings.push(ring);
+                            else if (g.type === 'MultiPolygon') for (const poly of g.coordinates) for (const ring of poly) rings.push(ring);
+                        }}
+                        if (rings.length > 20) {{
+                            worldRings = rings;
+                            try {{ localStorage.setItem('solaria_world_rings_v1', JSON.stringify(rings)); }} catch (e) {{}}
+                        }}
+                    }})
+                    .catch(() => {{}});
+            }}
+
+            let mapW = 840, mapH = 420, globeW = 390, globeH = 420;
+
+            function resize() {{
+                const wrap = document.getElementById('geo_bar');
+                const availW = Math.max(360, (wrap ? wrap.clientWidth - 26 : 1240));
+                const isStacked = availW < 780;
+                document.getElementById('geo_split').style.flexDirection = isStacked ? 'column' : 'row';
+
+                if (isStacked) {{
+                    const maxH = 410;
+                    if (availW >= maxH * 2) {{ mapH = maxH; mapW = maxH * 2; }}
+                    else {{ mapW = availW; mapH = Math.floor(availW / 2); }}
+                    globeW = availW; globeH = 370;
+                }} else {{
+                    const maxH = 420;
+                    mapW = Math.min(maxH * 2, Math.floor(availW * 0.64));
+                    mapH = Math.floor(mapW / 2);
+                    globeW = Math.max(250, availW - mapW - 16);
+                    globeH = mapH;
+                }}
+
+                mapCanvas.style.width = mapW + 'px'; mapCanvas.style.height = mapH + 'px';
+                globeCanvas.style.width = globeW + 'px'; globeCanvas.style.height = globeH + 'px';
+
+                const dpr = window.devicePixelRatio || 1;
+                mapCanvas.width = Math.floor(mapW * dpr); mapCanvas.height = Math.floor(mapH * dpr);
+                mapCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                globeCanvas.width = Math.floor(globeW * dpr); globeCanvas.height = Math.floor(globeH * dpr);
+                globeCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            }}
+            resize();
+            window.addEventListener('resize', resize);
+
+            function lonToX(lon) {{ return ((lon + 180) / 360) * mapW; }}
+            function latToY(lat) {{ return ((90 - lat) / 180) * mapH; }}
+
+            function satStateAt(epochSec) {{
+                const dtJ2000 = epochSec - 946728000.0;
+                const daysJ2000 = dtJ2000 / 86400.0;
+                const raan0Deg = ((280.460 + 0.9856474 * daysJ2000) + 90.0) % 360.0;
+                const raanEci = (raan0Deg * Math.PI / 180) + RAAN_DOT * dtJ2000;
+                const u = (U_DOT * dtJ2000) % (2.0 * Math.PI);
+
+                const xEci = SMA * (Math.cos(raanEci) * Math.cos(u) - Math.sin(raanEci) * Math.sin(u) * Math.cos(INC));
+                const yEci = SMA * (Math.sin(raanEci) * Math.cos(u) + Math.cos(raanEci) * Math.sin(u) * Math.cos(INC));
+                const zEci = SMA * (Math.sin(u) * Math.sin(INC));
+
+                const gmst = ((280.46061837 + 360.98564736629 * daysJ2000) % 360.0) * Math.PI / 180;
+                const xEcef = Math.cos(gmst) * xEci + Math.sin(gmst) * yEci;
+                const yEcef = -Math.sin(gmst) * xEci + Math.cos(gmst) * yEci;
+                const zEcef = zEci;
+
+                const rXy = Math.hypot(xEcef, yEcef);
+                const lat = Math.atan2(zEcef, rXy) * 180 / Math.PI;
+                const lon = (((Math.atan2(yEcef, xEcef) * 180 / Math.PI + 180) % 360) + 360) % 360 - 180;
+
+                const gsLat = GS_LAT * Math.PI / 180;
+                const gsLon = GS_LON * Math.PI / 180;
+                const gsR = R_EARTH + GS_ALT;
+                const gsX = gsR * Math.cos(gsLat) * Math.cos(gsLon);
+                const gsY = gsR * Math.cos(gsLat) * Math.sin(gsLon);
+                const gsZ = gsR * Math.sin(gsLat);
+
+                const dx = xEcef - gsX, dy = yEcef - gsY, dz = zEcef - gsZ;
+                const slantKm = Math.hypot(dx, dy, dz);
+                const east = -Math.sin(gsLon) * dx + Math.cos(gsLon) * dy;
+                const north = -Math.sin(gsLat) * Math.cos(gsLon) * dx - Math.sin(gsLat) * Math.sin(gsLon) * dy + Math.cos(gsLat) * dz;
+                const up = Math.cos(gsLat) * Math.cos(gsLon) * dx + Math.cos(gsLat) * Math.sin(gsLon) * dy + Math.sin(gsLat) * dz;
+
+                const elevDeg = Math.atan2(up, Math.hypot(east, north)) * 180 / Math.PI;
+                return {{ lat: lat, lon: lon, slantKm: slantKm, elevDeg: elevDeg, inAos: elevDeg >= MIN_EL }};
+            }}
+
+            function drawSphericalFootprint(minElDeg) {{
+                const elRad = minElDeg * Math.PI / 180;
+                const psi = Math.acos((R_EARTH / SMA) * Math.cos(elRad)) - elRad;
+                const lat1 = GS_LAT * Math.PI / 180;
+                const lon1 = GS_LON * Math.PI / 180;
+
+                mapCtx.save();
+                mapCtx.setLineDash([3, 3]);
+                mapCtx.strokeStyle = 'rgba(190, 208, 224, 0.62)';
+                mapCtx.lineWidth = 1.2;
+
+                let prev = null;
+                mapCtx.beginPath();
+                for (let brgDeg = 0; brgDeg <= 360; brgDeg += 4) {{
+                    const brg = brgDeg * Math.PI / 180;
+                    const sinLat2 = Math.sin(lat1) * Math.cos(psi) + Math.cos(lat1) * Math.sin(psi) * Math.cos(brg);
+                    const lat2 = Math.asin(Math.max(-1, Math.min(1, sinLat2)));
+                    const y = Math.sin(brg) * Math.sin(psi) * Math.cos(lat1);
+                    const x = Math.cos(psi) - Math.sin(lat1) * Math.sin(lat2);
+                    const lon2 = (((lon1 + Math.atan2(y, x)) * 180 / Math.PI + 180) % 360 + 360) % 360 - 180;
+                    const px = lonToX(lon2);
+                    const py = latToY(lat2 * 180 / Math.PI);
+                    if (!prev || Math.abs(px - prev.x) > mapW * 0.45) mapCtx.moveTo(px, py);
+                    else mapCtx.lineTo(px, py);
+                    prev = {{ x: px, y: py }};
+                }}
+                mapCtx.stroke();
+                mapCtx.restore();
+            }}
+
+            function draw2DTrack(startDt, endDt, stepSec, color, width, nowSec) {{
+                mapCtx.strokeStyle = color;
+                mapCtx.lineWidth = width;
+                let prev = null;
+                for (let dt = startDt; dt <= endDt; dt += stepSec) {{
+                    const p = satStateAt(nowSec + dt);
+                    const x = lonToX(p.lon), y = latToY(p.lat);
+                    if (prev && Math.abs(x - prev.x) < mapW * 0.45) {{
+                        mapCtx.beginPath(); mapCtx.moveTo(prev.x, prev.y); mapCtx.lineTo(x, y); mapCtx.stroke();
+                    }}
+                    prev = {{ x: x, y: y }};
+                }}
+            }}
+
+            function drawSatMarker(ctx, x, y, radius) {{
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(x, y, radius + 2.4, 0, Math.PI * 2);
+                ctx.strokeStyle = 'rgba(12, 17, 24, 0.85)';
+                ctx.lineWidth = 2.2;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(x, y, radius, 0, Math.PI * 2);
+                ctx.fillStyle = SAT_FILL;
+                ctx.fill();
+                ctx.lineWidth = 1.7;
+                ctx.strokeStyle = '#ffffff';
+                ctx.stroke();
+                ctx.restore();
+            }}
+
+            function project3D(latDeg, lonDeg, centerLatDeg, centerLonDeg, cx, cy, r, altScale) {{
+                const lat = latDeg * Math.PI / 180, lon = lonDeg * Math.PI / 180;
+                const lat0 = centerLatDeg * Math.PI / 180, lon0 = centerLonDeg * Math.PI / 180;
+                const dLon = lon - lon0;
+                const cosC = Math.sin(lat0) * Math.sin(lat) + Math.cos(lat0) * Math.cos(lat) * Math.cos(dLon);
+                const x = r * altScale * Math.cos(lat) * Math.sin(dLon);
+                const y = -r * altScale * (Math.cos(lat0) * Math.sin(lat) - Math.sin(lat0) * Math.cos(lat) * Math.cos(dLon));
+                return {{ x: cx + x, y: cy + y, visible: cosC > -0.02 }};
+            }}
+
+            function draw3DGlobe(cur, nowSec) {{
+                globeCtx.clearRect(0, 0, globeW, globeH);
+                globeCtx.fillStyle = '#0c1118';
+                globeCtx.fillRect(0, 0, globeW, globeH);
+
+                const cx = globeW * 0.5, cy = globeH * 0.52;
+                const r = Math.max(56, Math.min(globeW, globeH) * 0.37);
+
+                const grad = globeCtx.createRadialGradient(cx - r * 0.32, cy - r * 0.32, r * 0.08, cx, cy, r);
+                grad.addColorStop(0, '#1b2b3d'); grad.addColorStop(0.75, '#0f1926'); grad.addColorStop(1, '#080d14');
+                globeCtx.fillStyle = grad;
+                globeCtx.beginPath(); globeCtx.arc(cx, cy, r, 0, Math.PI * 2); globeCtx.fill();
+                globeCtx.strokeStyle = 'rgba(145, 175, 200, 0.42)'; globeCtx.lineWidth = 1.2; globeCtx.stroke();
+
+                globeCtx.save();
+                globeCtx.beginPath();
+                globeCtx.arc(cx, cy, r, 0, Math.PI * 2);
+                globeCtx.clip();
+
+                globeCtx.strokeStyle = 'rgba(205, 224, 214, 0.80)';
+                globeCtx.lineWidth = 1.1;
+                for (const ring of worldRings) {{
+                    let prev = null;
+                    globeCtx.beginPath();
+                    for (let i = 0; i < ring.length; i++) {{
+                        const [lon, lat] = ring[i];
+                        const pt = project3D(lat, lon, cur.lat, cur.lon, cx, cy, r, 1.0);
+                        if (!pt.visible) {{
+                            prev = null;
+                            continue;
+                        }}
+                        if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > r * 0.28) {{
+                            globeCtx.moveTo(pt.x, pt.y);
+                        }} else {{
+                            globeCtx.lineTo(pt.x, pt.y);
+                        }}
+                        prev = pt;
+                    }}
+                    globeCtx.stroke();
+                }}
+                globeCtx.restore();
+
+                let prevArc = null;
+                for (let dt = -1500; dt <= 1500; dt += 30) {{
+                    const p = satStateAt(nowSec + dt);
+                    const pt = project3D(p.lat, p.lon, cur.lat, cur.lon, cx, cy, r, 1.05);
+                    if (!pt.visible) {{
+                        prevArc = null;
+                        continue;
+                    }}
+                    if (prevArc && Math.hypot(pt.x - prevArc.x, pt.y - prevArc.y) < r * 0.45) {{
+                        globeCtx.strokeStyle = dt <= 0 ? 'rgba(120, 205, 235, 0.78)' : (IS_ALERT ? 'rgba(255, 95, 95, 0.90)' : 'rgba(255, 214, 82, 0.90)');
+                        globeCtx.lineWidth = 1.6;
+                        globeCtx.beginPath(); globeCtx.moveTo(prevArc.x, prevArc.y); globeCtx.lineTo(pt.x, pt.y); globeCtx.stroke();
+                    }}
+                    prevArc = pt;
+                }}
+
+                const gsPt = project3D(GS_LAT, GS_LON, cur.lat, cur.lon, cx, cy, r, 1.0);
+                if (gsPt.visible) {{
+                    globeCtx.fillStyle = '#eceff4';
+                    globeCtx.beginPath();
+                    globeCtx.moveTo(gsPt.x, gsPt.y - 4.5); globeCtx.lineTo(gsPt.x + 4.5, gsPt.y);
+                    globeCtx.lineTo(gsPt.x, gsPt.y + 4.5); globeCtx.lineTo(gsPt.x - 4.5, gsPt.y);
+                    globeCtx.closePath(); globeCtx.fill();
+                }}
+
+                const satPt = project3D(cur.lat, cur.lon, cur.lat, cur.lon, cx, cy, r, 1.06);
+                drawSatMarker(globeCtx, satPt.x, satPt.y, 6.5);
+            }}
+
+            function draw() {{
+                mapCtx.clearRect(0, 0, mapW, mapH);
+                try {{
+                    mapCtx.fillStyle = '#0d1520';
+                    mapCtx.fillRect(0, 0, mapW, mapH);
+
+                    for (const ring of worldRings) {{
+                        mapCtx.beginPath();
+                        let prevPt = null;
+                        for (let i = 0; i < ring.length; i++) {{
+                            const [lon, lat] = ring[i];
+                            const x = lonToX(lon), y = latToY(lat);
+                            if (!prevPt || Math.abs(x - prevPt.x) > mapW * 0.5) mapCtx.moveTo(x, y);
+                            else mapCtx.lineTo(x, y);
+                            prevPt = {{ x: x, y: y }};
+                        }}
+                        mapCtx.fillStyle = 'rgba(72, 98, 86, 0.48)'; mapCtx.fill();
+                        mapCtx.strokeStyle = 'rgba(205, 224, 214, 0.82)'; mapCtx.lineWidth = 1.15; mapCtx.stroke();
+                    }}
+
+                    const nowSec = Date.now() / 1000;
+                    const cur = satStateAt(nowSec);
+                    const activePass = cur.inAos || FORCE_DL;
+
+                    draw2DTrack(-PERIOD_S * 1.0, 0, 30, 'rgba(120, 205, 235, 0.75)', 1.5, nowSec);
+                    draw2DTrack(0, PERIOD_S * 1.0, 30, IS_ALERT ? 'rgba(255, 95, 95, 0.90)' : 'rgba(255, 214, 82, 0.90)', 1.6, nowSec);
+                    drawSphericalFootprint(MIN_EL);
+
+                    const gsX = lonToX(GS_LON), gsY = latToY(GS_LAT);
+                    mapCtx.fillStyle = '#eceff4';
+                    mapCtx.beginPath();
+                    mapCtx.moveTo(gsX, gsY - 5.5); mapCtx.lineTo(gsX + 5.5, gsY);
+                    mapCtx.lineTo(gsX, gsY + 5.5); mapCtx.lineTo(gsX - 5.5, gsY);
+                    mapCtx.closePath(); mapCtx.fill();
+
+                    const satX = lonToX(cur.lon), satY = latToY(cur.lat);
+                    drawSatMarker(mapCtx, satX, satY, 6.5);
+
+                    const latStr = (cur.lat >= 0 ? '+' : '') + cur.lat.toFixed(1) + '°';
+                    const lonStr = (cur.lon >= 0 ? '+' : '') + cur.lon.toFixed(1) + '°';
+                    subsatEl.textContent = `SOLARIA-3U // ${{latStr}}, ${{lonStr}} // 550 km Dawn-Dusk J2 SSO`;
+                    passEl.textContent = `RSOC ADL // ${{cur.inAos ? 'AOS' : (FORCE_DL ? 'SIM RX' : 'LOS')}} | EL ${{cur.elevDeg >= 0 ? '+' : ''}}${{cur.elevDeg.toFixed(1)}}° (${{cur.slantKm.toFixed(0)}} km)`;
+                    passEl.style.color = activePass ? '#7fb08a' : '#cfd4dc';
+
+                    draw3DGlobe(cur, nowSec);
+                }} catch (err) {{
+                    mapCtx.fillStyle = '#d96b6b';
+                    mapCtx.font = '12px "JetBrains Mono", Consolas, monospace';
+                    mapCtx.fillText('GROUND TRACK ERROR: ' + err.message, 12, 24);
+                }}
+                requestAnimationFrame(draw);
+            }}
+            requestAnimationFrame(draw);
+        </script>
+    """, height=525)
+
+    guide_note(
+        "<b>Ground Track &amp; 3D Globe:</b> Left 2D map shows the past ground track (blue), forward track (yellow, or red when in alert), Adelaide's dashed <code>7°</code> elevation footprint, Adelaide's white diamond marker, and the satellite's red/white marker. "
+        "Right 3D globe centers on SOLARIA-3U's live latitude/longitude and shows the satellite, Adelaide ground station, and local orbital arc."
+    )
+
     # Adelaide Downlink Archive (when frames received) & Event Log
     if st.session_state.rx_archive:
         st.markdown('<div class="ops-section-hdr">Adelaide Downlink Archive</div>', unsafe_allow_html=True)
