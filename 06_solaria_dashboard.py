@@ -285,6 +285,25 @@ WINDOW_ENDPOINTS = {
     "6 Day": "https://services.swpc.noaa.gov/json/goes/primary/xrays-7-day.json",
 }
 
+FLARE_PRESETS = {
+    "C2.5": ("C", 2.5),
+    "C7.0": ("C", 7.0),
+    "M1.8": ("M", 1.8),
+    "M5.4": ("M", 5.4),
+    "X1.5": ("X", 1.5),
+    "X4.2": ("X", 4.2),
+    "X8.5": ("X", 8.5),
+}
+
+SUPERSCRIPT_MAP = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+
+def format_pow10(val: float) -> str:
+    if val <= 0:
+        return "0"
+    exp = int(round(math.log10(val)))
+    return f"10{str(exp).translate(SUPERSCRIPT_MAP)}"
+
 
 def guide_note(text: str):
     if st.session_state.get("show_guide", False):
@@ -292,6 +311,10 @@ def guide_note(text: str):
             f'<div class="inline-guide"><span class="guide-pill">Guide Note</span>{text}</div>',
             unsafe_allow_html=True
         )
+
+
+def toggle_operator_guide():
+    st.session_state.show_guide = not st.session_state.show_guide
 
 
 @st.cache_resource
@@ -549,8 +572,12 @@ with col_title:
 
 with col_guide_btn:
     btn_label = "Hide Guide" if st.session_state.show_guide else "Operator Guide"
-    if st.button(btn_label, use_container_width=True, key="toggle_guide_btn"):
-        st.session_state.show_guide = not st.session_state.show_guide
+    st.button(
+        btn_label,
+        use_container_width=True,
+        key="toggle_guide_btn",
+        on_click=toggle_operator_guide
+    )
 
 with col_clock:
     components.html("""
@@ -604,38 +631,30 @@ col_flare_box, col_pass_box = st.columns([3.5, 1.5], vertical_alignment="top")
 with col_flare_box:
     with st.container(border=True, key="flare_sim_card"):
         st.markdown('<div class="ctrl-sub-hdr">Solar Flare Injection</div>', unsafe_allow_html=True)
-        c_tog, c_cls, c_mag = st.columns([1.1, 0.9, 2.0], vertical_alignment="center")
+        c_tog, c_preset = st.columns([1.1, 2.9], vertical_alignment="center")
         with c_tog:
             inject_flare = st.toggle("Inject Flare", value=False, key="inject_flare_toggle")
-        with c_cls:
-            sim_class_letter = st.selectbox(
-                "Class",
-                options=["C", "M", "X"],
-                index=2,
-                key="sim_flare_class"
-            )
-        with c_mag:
-            sim_magnitude = st.slider(
-                "Magnitude",
-                min_value=1.0,
-                max_value=9.9,
-                value=4.2,
-                step=0.1,
-                key="sim_flare_mag"
+        with c_preset:
+            selected_preset = st.selectbox(
+                "Flare Preset",
+                options=list(FLARE_PRESETS.keys()),
+                index=5,
+                key="sim_flare_preset"
             )
 
 with col_pass_box:
     with st.container(border=True, key="pass_sim_card"):
         st.markdown('<div class="ctrl-sub-hdr">Adelaide Ground Pass</div>', unsafe_allow_html=True)
-        if st.button("Simulate Adelaide Pass RX", use_container_width=True, key="sim_adl_pass_btn"):
+        if st.button("Simulate Adelaide Pass", use_container_width=True, key="sim_adl_pass_btn"):
             st.session_state.sim_pass_active = True
 
 guide_note(
-    "<b>Simulation Controls:</b> Toggle <b>Inject Flare</b> and pick a flare <b>Class</b> (<code>C</code> = minor/elevated, <code>M</code> = moderate/strong, <code>X</code> = major/intense) and <b>Magnitude</b> (<code>1.0–9.9</code>) to test how the onboard classifier, priority queue, and bus state respond. "
-    "Click <b>Simulate Adelaide Pass RX</b> to force a simulated ground-station reception pass and flush queued packets into the archive."
+    "<b>Simulation Controls:</b> Toggle <b>Inject Flare</b> and choose a <b>Flare Preset</b> from the dropdown to test how the onboard classifier, priority queue, and bus state respond. "
+    "Click <b>Simulate Adelaide Pass</b> to force a simulated ground-station pass and flush queued packets into the archive."
 )
 
-sim_flare_label = f"{sim_class_letter}{sim_magnitude:.1f}"
+sim_class_letter, sim_magnitude = FLARE_PRESETS[selected_preset]
+sim_flare_label = selected_preset
 
 
 @st.fragment(run_every="60s")
@@ -649,8 +668,6 @@ def render_mission_console():
     force_downlink = st.session_state.sim_pass_active
     link_active = in_aos or force_downlink
 
-    # Always pull the latest 6-hour 1-minute stream for onboard AI/buffer consistency,
-    # and pull the selected window ("6 Hour", "3 Day", or "6 Day") for the flux chart.
     latest_6h_df = get_noaa_reference_telemetry("6 Hour").copy()
     selected_window = st.session_state.get("flux_time_window", "6 Hour")
     chart_df = get_noaa_reference_telemetry(selected_window).copy()
@@ -871,15 +888,13 @@ def render_mission_console():
                 unsafe_allow_html=True
             )
         with win_col:
-            chosen_window = st.segmented_control(
+            st.segmented_control(
                 "Time Window",
                 options=["6 Hour", "3 Day", "6 Day"],
                 default=selected_window,
                 key="flux_time_window",
                 label_visibility="collapsed"
             )
-            if chosen_window and chosen_window != selected_window:
-                st.rerun(scope="fragment")
 
         plot_times = list(pd.to_datetime(times, utc=True))
         plot_flux = list(flux)
@@ -888,11 +903,16 @@ def render_mission_console():
             plot_flux.append(res["current_flux"])
 
         x_axis_fmt = "%H:%M" if selected_window == "6 Hour" else "%b %d %H:%M"
-        plot_df = pd.DataFrame({"UTC": plot_times, "Flux": plot_flux})
+        tick_vals = [10.0 ** exp for exp in range(-8, -2)]
+        plot_df = pd.DataFrame({
+            "UTC": plot_times,
+            "Flux": plot_flux,
+            "FluxLabel": [f"{f:.2e}" for f in plot_flux]
+        })
         thresholds = pd.DataFrame([
-            {"Level": "X-CLASS (1e-4)", "Value": 1e-4, "Color": "#8c4646"},
-            {"Level": "M-CLASS (1e-5)", "Value": 1e-5, "Color": "#8a6d3b"},
-            {"Level": "C-CLASS (1e-6)", "Value": 1e-6, "Color": "#4c6b53"},
+            {"Level": f"X-CLASS ({format_pow10(1e-4)})", "Value": 1e-4, "Color": "#8c4646"},
+            {"Level": f"M-CLASS ({format_pow10(1e-5)})", "Value": 1e-5, "Color": "#8a6d3b"},
+            {"Level": f"C-CLASS ({format_pow10(1e-6)})", "Value": 1e-6, "Color": "#4c6b53"},
         ])
         now_marker_df = pd.DataFrame([{
             "UTC": now_utc,
@@ -918,9 +938,20 @@ def render_mission_console():
             y=alt.Y(
                 "Flux:Q",
                 scale=alt.Scale(type="log", domain=[1e-8, 1e-3]),
-                axis=alt.Axis(format=".0e", title="Flux (W/m²)", gridColor="#1b1e24", domainColor="#2c303a", labelColor="#8c93a2", titleColor="#8c93a2")
+                axis=alt.Axis(
+                    values=tick_vals,
+                    labelExpr="datum.value == 1e-8 ? '10⁻⁸' : datum.value == 1e-7 ? '10⁻⁷' : datum.value == 1e-6 ? '10⁻⁶' : datum.value == 1e-5 ? '10⁻⁵' : datum.value == 1e-4 ? '10⁻⁴' : '10⁻³'",
+                    title="Flux (W/m²)",
+                    gridColor="#1b1e24",
+                    domainColor="#2c303a",
+                    labelColor="#8c93a2",
+                    titleColor="#8c93a2"
+                )
             ),
-            tooltip=[alt.Tooltip("UTC:T", format="%Y-%m-%d %H:%M UTC"), alt.Tooltip("Flux:Q", format=".2e")]
+            tooltip=[
+                alt.Tooltip("UTC:T", format="%Y-%m-%d %H:%M UTC"),
+                alt.Tooltip("FluxLabel:N", title="Flux (W/m²)")
+            ]
         )
         rules = alt.Chart(thresholds).mark_rule(strokeDash=[3, 3], strokeWidth=1.1).encode(y="Value:Q", color=alt.Color("Color:N", scale=None))
         labels = alt.Chart(thresholds).mark_text(align="left", dx=5, dy=-6, fontSize=11, font="monospace").encode(x=alt.value(0), y="Value:Q", text="Level:N", color=alt.Color("Color:N", scale=None))
@@ -938,7 +969,7 @@ def render_mission_console():
         layers = flux_line + rules + labels + now_rule + now_pt + now_txt
         st.altair_chart(layers.properties(height=370).configure_view(stroke="#262a33", fill="#111317"), use_container_width=True)
         guide_note(
-            f"<b>X-Ray Flux Trace ({selected_window}):</b> Shows solar X-ray intensity on a logarithmic scale (each grid step is 10x larger) across the selected <b>6 Hour</b>, <b>3 Day</b>, or <b>6 Day</b> window. Dashed horizontal lines mark <b>C</b>, <b>M</b>, and <b>X</b> flare thresholds; the red marker shows the current UTC reading."
+            f"<b>X-Ray Flux Trace ({selected_window}):</b> Shows solar X-ray intensity on a logarithmic scale (<code>10⁻⁸</code> to <code>10⁻³ W/m²</code>, where each step is 10x larger) across the selected <b>6 Hour</b>, <b>3 Day</b>, or <b>6 Day</b> window. Dashed horizontal lines mark <b>C</b>, <b>M</b>, and <b>X</b> flare thresholds; the red marker shows the current UTC reading."
         )
 
     with col_json:
@@ -1201,7 +1232,7 @@ def render_mission_console():
                 const cosC = Math.sin(lat0) * Math.sin(lat) + Math.cos(lat0) * Math.cos(lat) * Math.cos(dLon);
                 const x = r * altScale * Math.cos(lat) * Math.sin(dLon);
                 const y = -r * altScale * (Math.cos(lat0) * Math.sin(lat) - Math.sin(lat0) * Math.cos(lat) * Math.cos(dLon));
-                return {{ x: cx + x, y: cy + y, visible: cosC > 0 }};
+                return {{ x: cx + x, y: cy + y, visible: cosC > -0.02 }};
             }}
 
             function draw3DGlobe(cur, nowSec) {{
@@ -1223,26 +1254,27 @@ def render_mission_console():
                 globeCtx.arc(cx, cy, r, 0, Math.PI * 2);
                 globeCtx.clip();
 
+                // Stroke visible coastline segments without closePath() across clipped/limb jumps
+                globeCtx.strokeStyle = 'rgba(205, 224, 214, 0.80)';
+                globeCtx.lineWidth = 1.1;
                 for (const ring of worldRings) {{
                     let prev = null;
-                    let hasVisible = false;
                     globeCtx.beginPath();
                     for (let i = 0; i < ring.length; i++) {{
                         const [lon, lat] = ring[i];
                         const pt = project3D(lat, lon, cur.lat, cur.lon, cx, cy, r, 1.0);
-                        if (pt.visible) hasVisible = true;
-                        if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > r * 0.45) globeCtx.moveTo(pt.x, pt.y);
-                        else globeCtx.lineTo(pt.x, pt.y);
+                        if (!pt.visible) {{
+                            prev = null;
+                            continue;
+                        }}
+                        if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > r * 0.28) {{
+                            globeCtx.moveTo(pt.x, pt.y);
+                        }} else {{
+                            globeCtx.lineTo(pt.x, pt.y);
+                        }}
                         prev = pt;
                     }}
-                    if (hasVisible) {{
-                        globeCtx.closePath();
-                        globeCtx.fillStyle = 'rgba(72, 98, 86, 0.52)';
-                        globeCtx.fill();
-                        globeCtx.strokeStyle = 'rgba(205, 224, 214, 0.80)';
-                        globeCtx.lineWidth = 1.1;
-                        globeCtx.stroke();
-                    }}
+                    globeCtx.stroke();
                 }}
                 globeCtx.restore();
 
@@ -1250,7 +1282,11 @@ def render_mission_console():
                 for (let dt = -1500; dt <= 1500; dt += 30) {{
                     const p = satStateAt(nowSec + dt);
                     const pt = project3D(p.lat, p.lon, cur.lat, cur.lon, cx, cy, r, 1.05);
-                    if (prevArc && Math.hypot(pt.x - prevArc.x, pt.y - prevArc.y) < r * 0.6) {{
+                    if (!pt.visible) {{
+                        prevArc = null;
+                        continue;
+                    }}
+                    if (prevArc && Math.hypot(pt.x - prevArc.x, pt.y - prevArc.y) < r * 0.45) {{
                         globeCtx.strokeStyle = dt <= 0 ? 'rgba(120, 205, 235, 0.78)' : (IS_ALERT ? 'rgba(255, 95, 95, 0.90)' : 'rgba(255, 214, 82, 0.90)');
                         globeCtx.lineWidth = 1.6;
                         globeCtx.beginPath(); globeCtx.moveTo(prevArc.x, prevArc.y); globeCtx.lineTo(pt.x, pt.y); globeCtx.stroke();
