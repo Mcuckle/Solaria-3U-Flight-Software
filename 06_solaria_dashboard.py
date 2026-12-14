@@ -64,13 +64,30 @@ st.markdown("""
         background-color: #171b23;
         color: #f0f3f8;
         font-family: "JetBrains Mono", "Consolas", monospace;
-        font-size: 0.85rem;
+        font-size: 0.88rem;
         font-weight: 600;
         height: 46px;
     }
     div[data-testid="stButton"] button:hover {
         border-color: #6b9ac4;
         background-color: #1f2530;
+    }
+
+    /* Compact arrow button beside the simulation bar */
+    .st-key-toggle_sim_bar_btn button {
+        height: 28px !important;
+        min-height: 28px !important;
+        padding: 0 8px !important;
+        font-size: 0.78rem !important;
+        line-height: 1 !important;
+        background-color: transparent !important;
+        border: 1px solid #2a303c !important;
+        color: #aab2c0 !important;
+    }
+    .st-key-toggle_sim_bar_btn button:hover {
+        border-color: #6b9ac4 !important;
+        color: #f0f3f8 !important;
+        background-color: #171b23 !important;
     }
 
     /* Slightly larger widget labels */
@@ -120,6 +137,24 @@ st.markdown("""
         padding-bottom: 6px;
         margin-top: 14px;
         margin-bottom: 8px;
+    }
+
+    .sim-hdr-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid #242832;
+        padding-bottom: 6px;
+        margin-top: 14px;
+        margin-bottom: 8px;
+    }
+    .sim-hdr-title {
+        font-family: "JetBrains Mono", "Consolas", monospace;
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: #8c93a2;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
     }
 
     .ctrl-sub-hdr {
@@ -566,8 +601,8 @@ if "show_guide" not in st.session_state:
 if "show_sim_bar" not in st.session_state:
     st.session_state.show_sim_bar = True
 
-# Header: Title, Controls (Guide + Hide Sim) & Live UTC / Adelaide Clock
-col_title, col_sim_btn, col_guide_btn, col_clock = st.columns([2.4, 0.85, 0.85, 1.65], vertical_alignment="center")
+# Header: Title, Operator Guide Toggle & Live UTC / Adelaide Clock
+col_title, col_guide_btn, col_clock = st.columns([3.1, 0.9, 1.65], vertical_alignment="center")
 with col_title:
     st.markdown(
         "<div style='font-family:\"JetBrains Mono\",Consolas,monospace; font-size:1.38rem; font-weight:700; color:#f0f3f8; letter-spacing:0.03em; line-height:1.25;'>"
@@ -576,15 +611,6 @@ with col_title:
         "550 km Dawn-Dusk Sun-Synchronous Orbit &bull; NOAA/NASA GOES-R XRS Reference &amp; Adelaide Downlink"
         "</div>",
         unsafe_allow_html=True
-    )
-
-with col_sim_btn:
-    sim_btn_label = "Hide Sim" if st.session_state.show_sim_bar else "Show Sim"
-    st.button(
-        sim_btn_label,
-        use_container_width=True,
-        key="toggle_sim_bar_btn",
-        on_click=toggle_simulation_bar
     )
 
 with col_guide_btn:
@@ -638,12 +664,29 @@ with col_clock:
 
 guide_note(
     "<b>Mission &amp; Clock Header:</b> <b>SOLARIA-3U</b> models a 3U space-weather CubeSat in a <b>550 km Dawn-Dusk Sun-Synchronous Orbit</b>, validated against the joint NOAA/NASA GOES-R X-Ray Sensor (XRS) 0.1–0.8 nm stream. "
-    "Use <b>Hide Sim / Show Sim</b> to collapse or restore the simulation bar, and <b>Operator Guide</b> to toggle explanatory notes."
+    "Click <b>Operator Guide</b> to toggle explanatory notes."
 )
 
-# 00 // Operator Simulation Controls (collapsible)
+# 00 // Operator Simulation Controls (collapsible via small arrow beside the bar)
+sim_hdr_left, sim_hdr_arrow = st.columns([11.2, 0.8], vertical_alignment="center")
+with sim_hdr_left:
+    status_suffix = "" if st.session_state.show_sim_bar else " &nbsp;<span style='color:#6e7685; font-weight:400;'>[COLLAPSED]</span>"
+    st.markdown(
+        f'<div class="sim-hdr-row"><span class="sim-hdr-title">00 // Operator Simulation &amp; Fault Injection{status_suffix}</span></div>',
+        unsafe_allow_html=True
+    )
+with sim_hdr_arrow:
+    arrow_label = "▾" if st.session_state.show_sim_bar else "▸"
+    arrow_help = "Collapse simulation bar" if st.session_state.show_sim_bar else "Expand simulation bar"
+    st.button(
+        arrow_label,
+        help=arrow_help,
+        use_container_width=True,
+        key="toggle_sim_bar_btn",
+        on_click=toggle_simulation_bar
+    )
+
 if st.session_state.show_sim_bar:
-    st.markdown('<div class="ops-section-hdr">00 // Operator Simulation &amp; Fault Injection</div>', unsafe_allow_html=True)
     col_flare_box, col_pass_box = st.columns([3.5, 1.5], vertical_alignment="top")
 
     with col_flare_box:
@@ -668,7 +711,7 @@ if st.session_state.show_sim_bar:
 
     guide_note(
         "<b>Simulation Controls:</b> Toggle <b>Inject Flare</b> and choose a <b>Flare Preset</b> from the dropdown to test how the onboard classifier, priority queue, and bus state respond. "
-        "Click <b>Simulate Adelaide Pass</b> to force a simulated ground-station pass and flush queued packets into the archive."
+        "Click <b>Simulate Adelaide Pass</b> to force a simulated ground-station pass and flush queued packets into the archive. Use the <b>▾</b> arrow beside the bar header to collapse it."
     )
 else:
     inject_flare = False
@@ -988,7 +1031,7 @@ def render_mission_console():
         layers = flux_line + rules + labels + latest_rule + latest_pt + latest_txt
         st.altair_chart(layers.properties(height=370).configure_view(stroke="#262a33", fill="#111317"), use_container_width=True)
         guide_note(
-            f"<b>X-Ray Flux Trace ({selected_window}):</b> Plots actual NOAA/NASA GOES-R XRS 0.1–0.8 nm 1-minute samples (no synthetic clock extrapolation), marked at the latest sample timestamp (<code>{latest_sample_t.strftime('%H:%M UTC')}</code>)."
+            f"<b>X-Ray Flux Trace ({selected_window}):</b> Plots actual NOAA/NASA GOES-R XRS 0.1–0.8 nm 1-minute samples, marked at the latest sample timestamp (<code>{latest_sample_t.strftime('%H:%M UTC')}</code>)."
         )
 
     with col_json:
@@ -1158,7 +1201,7 @@ def render_mission_console():
 
                 const gmst = ((280.46061837 + 360.98564736629 * daysJ2000) % 360.0) * Math.PI / 180;
                 const xEcef = Math.cos(gmst) * xEci + Math.sin(gmst) * yEci;
-                const yEcef = -Math.sin(gmst) * xEci + Math.cos(gmst) * yEci;
+                const yEcef = -Math.sin(gmst) * x_eci + Math.cos(gmst) * y_eci;
                 const zEcef = zEci;
 
                 const rXy = Math.hypot(xEcef, yEcef);
