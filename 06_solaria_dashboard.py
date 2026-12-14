@@ -183,7 +183,7 @@ st.markdown("""
         margin-top: 6px;
         margin-bottom: 10px;
         font-size: 0.88rem;
-        line-height: 1.55;
+        line-height: 1.58;
         color: #cbd3e0;
     }
     .guide-pill {
@@ -673,8 +673,8 @@ with col_clock:
     """, height=92)
 
 guide_note(
-    "<b>Mission &amp; Clock Header:</b> <b>SOLARIA-3U</b> models a 3U space-weather CubeSat in a <b>550 km Dawn-Dusk Sun-Synchronous Orbit</b>, validated against the joint NOAA/NASA GOES-R X-Ray Sensor (XRS) 0.1–0.8 nm stream. "
-    "Click <b>Operator Guide</b> to toggle explanatory notes."
+    "<b>Header &amp; Clocks:</b> <b>SOLARIA-3U</b> models a 3U space-weather CubeSat in a <b>550 km Dawn-Dusk Sun-Synchronous Orbit</b> (97.6° inclination, J2-perturbed) using live <b>NOAA/NASA GOES-R XRS</b> 0.1–0.8 nm X-ray flux and pass geometry for <b>RSOC Adelaide</b> (<code>-34.9203°S, 138.6086°E</code>). "
+    "The clock displays live <b>UTC</b>, live <b>Adelaide</b> time (<code>Australia/Adelaide</code>), and a <code>60s</code> countdown while the telemetry fragment refreshes every 60 seconds."
 )
 
 # Operator Simulation Controls (collapsible via top-left arrow beside the bar)
@@ -720,8 +720,9 @@ if st.session_state.show_sim_bar:
                 st.session_state.sim_pass_active = True
 
     guide_note(
-        "<b>Simulation Controls:</b> Toggle <b>Inject Flare</b> and choose a <b>Flare Preset</b> from the dropdown to test how the onboard classifier, priority queue, and bus state respond. "
-        "Click <b>Simulate Adelaide Pass</b> to force a simulated ground-station pass and flush queued packets into the archive. Use the <b>▾</b> arrow on the left of the bar header to collapse it."
+        "<b>Simulation Controls:</b> The <code>▾</code>/<code>▸</code> arrow on the top-left hides or shows this bar. "
+        "Turning <b>Inject Flare</b> ON overwrites the last 8 flux samples with a rising ramp up to the chosen <b>Flare Preset</b> (<code>C</code> = <code>10⁻⁶</code>, <code>M</code> = <code>10⁻⁵</code>, <code>X</code> = <code>10⁻⁴ W/m²</code> scale); turning it OFF returns to live GOES-R readings. "
+        "Clicking <b>Simulate Adelaide Pass</b> forces an immediate pass downlink on the next refresh, flushing queued frames into the archive with <code>ACK</code>."
     )
 else:
     inject_flare = False
@@ -828,7 +829,8 @@ def render_flux_chart_panel(full_df: pd.DataFrame, is_flare_injected: bool, flar
     layers = flux_line + rules + labels + latest_rule + latest_pt + latest_txt
     st.altair_chart(layers.properties(height=370).configure_view(stroke="#262a33", fill="#111317"), use_container_width=True)
     guide_note(
-        f"<b>X-Ray Flux Trace ({active_window}):</b> Plots NOAA/NASA GOES-R XRS 0.1–0.8 nm telemetry, marked at the latest sample timestamp (<code>{latest_sample_t.strftime('%H:%M UTC')}</code>)."
+        f"<b>X-Ray Flux Trace ({active_window}):</b> Logarithmic trace (<code>10⁻⁸</code> to <code>10⁻³ W/m²</code>) of GOES-R XRS 0.1–0.8 nm flux over <b>{active_window}</b> (3-day and 6-day views subsample every 3rd and 6th reading plus the latest sample so chart switches stay fast). "
+        f"Dashed horizontal lines mark <b>C</b> (<code>10⁻⁶</code>), <b>M</b> (<code>10⁻⁵</code>), and <b>X</b> (<code>10⁻⁴ W/m²</code>) flare thresholds; the red marker highlights the latest sample (<code>{latest_sample_t.strftime('%H:%M UTC')}</code>)."
     )
 
 
@@ -999,8 +1001,10 @@ def render_mission_console():
     """, unsafe_allow_html=True)
 
     guide_note(
-        "<b>Adelaide Pass &amp; Queue:</b> <code>AOS</code> (<i>Acquisition of Signal</i>) means the satellite is above the <code>7°</code> horizon mask at the Adelaide ground station; <code>LOS</code> (<i>Loss of Signal</i>) means it is below the horizon and holding packets in its <b>Store &amp; Forward Buffer</b> until contact. "
-        "<b>GOES-R XRS Sample (NOAA/NASA)</b> shows the exact UTC timestamp of the latest primary 0.1–0.8 nm (1–8 Å) X-ray sample."
+        "<b>Adelaide Pass &amp; Queue:</b> <code>AOS</code> (Acquisition of Signal) means elevation is at or above the <code>7.0°</code> horizon mask at Adelaide; <code>LOS</code> (Loss of Signal) means it is below that mask. "
+        "<code>EL</code> is signed elevation in degrees from Adelaide and the distance in <code>km</code> is 3D slant range. "
+        "<b>Store &amp; Forward Buffer</b> shows <code>QUEUED (N PKT / M B)</code>—<code>N</code> frames and <code>M</code> bytes held until a real or simulated pass downlinks them (<code>TX -> RSOC ADELAIDE</code>). "
+        "<b>GOES-R XRS Sample</b> is the UTC timestamp of the newest 0.1–0.8 nm reading in the NOAA/NASA stream."
     )
 
     # Core Payload & AI KPI Strip
@@ -1011,8 +1015,11 @@ def render_mission_console():
     m4.metric("Payload Compression", f"{res['reduction_pct']:.1f}%", f"{res['compressed_bytes']} B / {res['raw_bytes']:,} B", delta_color="off")
 
     guide_note(
-        "<b>Key Readouts:</b> <b>Solar X-Ray Class</b> is computed directly from the GOES-R XRS 0.1–0.8 nm flux (<code>W/m²</code>) at the latest sample timestamp. "
-        "<b>Onboard Flare AI</b> runs a <code>RandomForestClassifier</code> over the last 5 samples, <b>Downlink Priority</b> reflects flare severity, and <b>Payload Compression</b> compares packet size against the raw window."
+        "<b>Payload &amp; AI Cards:</b> "
+        "<b>Solar X-Ray Class</b> classifies the latest flux (<code>W/m²</code>) into <b>B</b> (&lt;10⁻⁶), <b>C</b> (10⁻⁶–&lt;10⁻⁵), <b>M</b> (10⁻⁵–&lt;10⁻⁴), or <b>X</b> (&ge;10⁻⁴ W/m²). "
+        "<b>Onboard Flare AI</b> runs a <code>RandomForestClassifier</code> (50 trees, depth 5, trained on May 2024 GOES-16 peaks with a <code>10⁻⁵ W/m²</code> major-flare label) on 6 trend/log/gradient features from the last 5 samples, outputting <code>MINOR (B/C)</code> or <code>MAJOR (M/X)</code>, probability confidence (<code>%</code>), and inference time (<code>ms</code>). "
+        "<b>Downlink Priority</b> sets <code>HIGH</code> (M/X or major AI), <code>MEDIUM</code> (C), or <code>LOW</code> (quiet B) plus the flare severity label. "
+        "<b>Payload Compression</b> is <code>(1 - compressed_bytes / raw_bytes) * 100%</code>, comparing one compact packet against the full 360-point 6-hour raw JSON buffer."
     )
 
     # Bus Telemetry [Simulated]
@@ -1041,7 +1048,10 @@ def render_mission_console():
     """, unsafe_allow_html=True)
 
     guide_note(
-        "<b>Spacecraft Bus [Simulated]:</b> Modeled core spacecraft health—<b>Batt V</b>, <b>Batt SoC</b>, <b>Solar</b> array power, <b>OBC Temp</b>, <b>Payload Temp</b>, <b>CPU</b> load, and <b>Storage</b> flash usage."
+        "<b>Bus Telemetry [Simulated]:</b> Modeled spacecraft bus values (not live hardware)—switching between nominal idle and active flare-injection load: "
+        "<b>Batt V</b> (bus voltage, <code>8.22 V</code> nominal / <code>7.94 V</code> on flare alert), <b>Batt SoC</b> (battery charge %, <code>94%</code> / <code>89%</code>), "
+        "<b>Solar</b> (array power, <code>11.4 W</code>), <b>OBC Temp</b> (on-board computer temp, <code>24.6 °C</code> / <code>31.2 °C</code>), "
+        "<b>Payload Temp</b> (<code>19.1 °C</code> / <code>23.4 °C</code>), <b>CPU</b> load &amp; mode (<code>14% (IDLE)</code> / <code>68% (AI+TX)</code>), and <b>Storage</b> flash usage out of <code>2.00 GB</code>."
     )
 
     # X-Ray Flux Trace (isolated fragment) & Downlink Frame
@@ -1083,7 +1093,9 @@ def render_mission_console():
             </div>
         """, unsafe_allow_html=True)
         guide_note(
-            "<b>Downlink Frame:</b> Shows the latest telemetry packet generated from the GOES-R XRS sample timestamp above."
+            "<b>Downlink Frame:</b> Shows the latest packet header (<code>#SEQ</code>, <code>BUFFERED</code> or <code>TX -> ADL</code>, and priority), "
+            "<b>Sample</b> UTC, <b>Flux</b> class &amp; irradiance, <b>5-Min Flux Change</b> (mean gradient across the last 5 samples), "
+            "<b>AI Verdict</b> &amp; confidence, <b>Packet</b> byte size &amp; compression savings, and recent packet stream entries below."
         )
 
     # 550 km Dawn-Dusk J2 SSO Ground Track + 3D Globe
@@ -1229,7 +1241,7 @@ def render_mission_console():
                 const gmst = ((280.46061837 + 360.98564736629 * daysJ2000) % 360.0) * Math.PI / 180;
                 const xEcef = Math.cos(gmst) * xEci + Math.sin(gmst) * yEci;
                 const yEcef = -Math.sin(gmst) * xEci + Math.cos(gmst) * yEci;
-                const zEcef = zEci;
+                const zEcef = z_eci;
 
                 const rXy = Math.hypot(xEcef, yEcef);
                 const lat = Math.atan2(zEcef, rXy) * 180 / Math.PI;
@@ -1452,7 +1464,8 @@ def render_mission_console():
     """, height=525)
 
     guide_note(
-        "<b>Ground Track &amp; 3D Globe:</b> Left 2D ground track and right 3D globe centered on SOLARIA-3U in its 550 km Dawn-Dusk J2 SSO orbit, with Adelaide's <code>7°</code> elevation footprint."
+        "<b>Ground Track &amp; 3D Globe:</b> Left 2D map shows the past ground track (blue), forward track (yellow, or red when in alert), Adelaide's dashed <code>7°</code> elevation footprint, Adelaide's white diamond marker, and the satellite's red/white marker. "
+        "Right 3D globe centers on SOLARIA-3U's live latitude/longitude and shows the satellite, Adelaide ground station, and local orbital arc."
     )
 
     # Adelaide Downlink Archive (when frames received) & Event Log
@@ -1463,7 +1476,8 @@ def render_mission_console():
     st.markdown('<div class="ops-section-hdr">Event Log</div>', unsafe_allow_html=True)
     st.dataframe(pd.DataFrame(st.session_state.event_log[::-1]), use_container_width=True, hide_index=True)
     guide_note(
-        "<b>Archive &amp; Event Log:</b> Shows acknowledged packets from Adelaide passes and regime/AI/injection events from the GOES-R XRS stream."
+        "<b>Archive &amp; Event Log:</b> <b>Adelaide Downlink Archive</b> appears once packets are acknowledged (<code>ACK</code>) during a real or simulated pass, logging timestamp, frame ID, station, elevation, class, priority, and byte count. "
+        "<b>Event Log</b> records stream init, flare class regime shifts, AI/queue state changes, sample ingests, simulated injections, recoveries, and Adelaide downlinks."
     )
 
 
