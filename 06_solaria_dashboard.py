@@ -126,6 +126,38 @@ st.markdown("""
         margin-bottom: 2px;
     }
 
+    .guide-card {
+        background-color: #131519;
+        border: 1px solid #252830;
+        border-radius: 2px;
+        padding: 10px 14px;
+        height: 100%;
+    }
+    .guide-title {
+        font-family: "JetBrains Mono", "Consolas", monospace;
+        font-size: 0.76rem;
+        font-weight: 700;
+        color: #eceff4;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        margin-bottom: 6px;
+        border-bottom: 1px solid #20232a;
+        padding-bottom: 4px;
+    }
+    .guide-body {
+        font-size: 0.8rem;
+        line-height: 1.45;
+        color: #b7becb;
+    }
+    .guide-body code {
+        font-family: "JetBrains Mono", "Consolas", monospace;
+        font-size: 0.74rem;
+        color: #d8dce3;
+        background-color: #1a1d24;
+        padding: 1px 4px;
+        border-radius: 2px;
+    }
+
     .strip-3 {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
@@ -469,18 +501,25 @@ ai_model = load_trained_ai()
 
 if "sim_pass_active" not in st.session_state:
     st.session_state.sim_pass_active = False
+if "show_guide" not in st.session_state:
+    st.session_state.show_guide = False
 
-# Row 1: Compact Title + Larger Live UTC / Adelaide Clock Header
-col_title, col_clock = st.columns([3.1, 1.9], vertical_alignment="center")
+# Row 1: Compact Title, Operator Guide Toggle & Live UTC / Adelaide Clock
+col_title, col_guide_btn, col_clock = st.columns([2.7, 0.85, 1.85], vertical_alignment="center")
 with col_title:
     st.markdown(
         "<div style='font-family:\"JetBrains Mono\",Consolas,monospace; font-size:1.2rem; font-weight:700; color:#eceff4; letter-spacing:0.03em; line-height:1.25;'>"
         "SOLARIA-3U // RSOC GROUND CONTROL</div>"
         "<div style='font-family:\"JetBrains Mono\",Consolas,monospace; font-size:0.75rem; color:#7c828e; margin-top:4px;'>"
-        "Baseline Orbit: 550 km Dawn-Dusk J2 SSO (97.6°) &bull; RSOC Adelaide (-34.9203°S, 138.6086°E, 7° mask)"
+        "550 km Dawn-Dusk SSO &bull; Onboard Flare AI &amp; Store-and-Forward Downlink to RSOC Adelaide"
         "</div>",
         unsafe_allow_html=True
     )
+
+with col_guide_btn:
+    btn_label = "Hide Guide" if st.session_state.show_guide else "Operator Guide"
+    if st.button(btn_label, use_container_width=True, key="toggle_guide_btn"):
+        st.session_state.show_guide = not st.session_state.show_guide
 
 with col_clock:
     components.html("""
@@ -521,6 +560,41 @@ with col_clock:
             setInterval(tick, 1000);
         </script>
     """, height=80)
+
+# Optional Expandable Operator Guide (Shown When Requested)
+if st.session_state.show_guide:
+    st.markdown('<div class="ops-section-hdr">Operator Guide // Quick Reference for First-Time Viewers</div>', unsafe_allow_html=True)
+    g1, g2, g3 = st.columns(3)
+    with g1:
+        st.markdown("""
+            <div class="guide-card">
+                <div class="guide-title">1. Mission &amp; Orbit Concept</div>
+                <div class="guide-body">
+                    <b>SOLARIA-3U</b> models a 3U space-weather CubeSat in a <b>550 km Dawn-Dusk J2 SSO</b> (<code>97.6°</code> inclination) for steady solar power and thermal stability.<br><br>
+                    It ingests live <b>NOAA GOES</b> <code>0.1–0.8 nm</code> X-ray flux, runs onboard flare classification, buffers telemetry packets, and downlinks when in view of <b>RSOC Adelaide</b> (<code>-34.9203°S, 138.6086°E</code>, <code>7°</code> minimum elevation).
+                </div>
+            </div>
+        """, unsafe_allow_html=True)
+    with g2:
+        st.markdown("""
+            <div class="guide-card">
+                <div class="guide-title">2. Flare Scale &amp; Onboard AI</div>
+                <div class="guide-body">
+                    Solar X-ray flux is logged on a log scale in <code>W/m²</code>: <b>B</b> (<code>&lt;1e-6</code>), <b>C</b> (<code>1e-6</code>, minor/elevated), <b>M</b> (<code>1e-5</code>, moderate/strong), and <b>X</b> (<code>&ge;1e-4</code>, major/extreme).<br><br>
+                    The <code>RandomForestClassifier</code> inspects recent flux &amp; rate-of-change features to flag <b>Major (M/X)</b> vs. <b>Minor (B/C)</b> regimes and set queue priority (<code>LOW</code> / <code>MEDIUM</code> / <code>HIGH</code>).
+                </div>
+            </div>
+        """, unsafe_allow_html=True)
+    with g3:
+        st.markdown("""
+            <div class="guide-card">
+                <div class="guide-title">3. Link States &amp; Test Controls</div>
+                <div class="guide-body">
+                    <b>AOS / LOS:</b> <i>Acquisition of Signal</i> means elevation is above the <code>7°</code> Adelaide mask; <i>Loss of Signal</i> means frames queue in store-and-forward memory.<br><br>
+                    <b>Try a scenario:</b> Toggle <b>Inject Flare</b> (choose Class &amp; Magnitude) to watch AI/priority/bus state react, then click <b>Simulate Adelaide Pass RX</b> to flush buffered frames into the archive.
+                </div>
+            </div>
+        """, unsafe_allow_html=True)
 
 # Row 2: Uniform Equal-Height Operator Simulation Cards
 st.markdown('<div class="ops-section-hdr">00 // Operator Simulation &amp; Fault Injection</div>', unsafe_allow_html=True)
@@ -692,7 +766,7 @@ def render_mission_console():
     buffered_count = len(st.session_state.tx_buffer)
     buffered_bytes = sum(x["bytes"] for x in st.session_state.tx_buffer)
 
-    # 01 // Adelaide Pass & Downlink Queue
+    # 01 // Primary Mission & Downlink Status (Shown First)
     st.markdown('<div class="ops-section-hdr">01 // Adelaide Pass &amp; Downlink Queue</div>', unsafe_allow_html=True)
     pass_label = (
         f"AOS // EL {elev_deg:+.1f}° ({slant_km:,.0f} km)"
@@ -708,11 +782,11 @@ def render_mission_console():
     st.markdown(f"""
         <div class="strip-3">
             <div class="cell">
-                <div class="cell-k">Adelaide (-34.92°S, 138.61°E)</div>
+                <div class="cell-k">Adelaide Pass (-34.92°S, 138.61°E)</div>
                 <div class="cell-v {pass_cls}">{pass_label}</div>
             </div>
             <div class="cell">
-                <div class="cell-k">Store &amp; Forward</div>
+                <div class="cell-k">Store &amp; Forward Buffer</div>
                 <div class="cell-v {queue_cls}">{queue_label}</div>
             </div>
             <div class="cell">
@@ -722,7 +796,14 @@ def render_mission_console():
         </div>
     """, unsafe_allow_html=True)
 
-    # 02 // Spacecraft Bus [SIM]
+    # 02 // Core Payload & AI KPIs
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Solar X-Ray Class", res["f_class"], f"{res['current_flux']:.2e} W/m²", delta_color="off")
+    m2.metric("Onboard Flare AI", res["ai_state"], f"{res['conf']:.1f}% | {res['inference_ms']} ms", delta_color="off")
+    m3.metric("Downlink Priority", res["priority"], res["alert_level"], delta_color="off")
+    m4.metric("Payload Compression", f"{res['reduction_pct']:.1f}%", f"{res['compressed_bytes']} B / {res['raw_bytes']:,} B", delta_color="off")
+
+    # 03 // Spacecraft Bus [Simulated]
     st.markdown('<div class="ops-section-hdr">02 // Bus Telemetry [Simulated]</div>', unsafe_allow_html=True)
     if inject_flare and is_alert:
         v_bat, soc, p_sol, t_obc, t_pay, cpu, stor = (
@@ -746,13 +827,6 @@ def render_mission_console():
             <div class="cell"><div class="cell-k">Storage</div><div class="cell-v">{stor}</div></div>
         </div>
     """, unsafe_allow_html=True)
-
-    # 03 // Core Payload & AI KPIs
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("X-Ray Class", res["f_class"], f"{res['current_flux']:.2e} W/m²", delta_color="off")
-    m2.metric("Onboard AI", res["ai_state"], f"{res['conf']:.1f}% | {res['inference_ms']} ms", delta_color="off")
-    m3.metric("Priority", res["priority"], res["alert_level"], delta_color="off")
-    m4.metric("Compression", f"{res['reduction_pct']:.1f}%", f"{res['compressed_bytes']} B / {res['raw_bytes']:,} B", delta_color="off")
 
     # 04 // Flux Trace & Compact Frame Inspector
     col_chart, col_json = st.columns([2, 1])
@@ -975,7 +1049,7 @@ def render_mission_console():
 
                 const xEci = SMA * (Math.cos(raanEci) * Math.cos(u) - Math.sin(raanEci) * Math.sin(u) * Math.cos(INC));
                 const yEci = SMA * (Math.sin(raanEci) * Math.cos(u) + Math.cos(raanEci) * Math.sin(u) * Math.cos(INC));
-                const zEci = SMA * (Math.sin(u) * Math.sin(INC));
+                const zEci = SMA * (math.sin(u) * Math.sin(INC));
 
                 const gmst = ((280.46061837 + 360.98564736629 * daysJ2000) % 360.0) * Math.PI / 180;
                 const xEcef = Math.cos(gmst) * xEci + Math.sin(gmst) * yEci;
