@@ -64,7 +64,7 @@ st.markdown("""
         background-color: #171b23;
         color: #f0f3f8;
         font-family: "JetBrains Mono", "Consolas", monospace;
-        font-size: 0.88rem;
+        font-size: 0.85rem;
         font-weight: 600;
         height: 46px;
     }
@@ -268,6 +268,7 @@ st.markdown("""
 
 # Committed Baseline Mission Orbit: 550 km Circular Dawn-Dusk Sun-Synchronous Orbit (SSO)
 # Ground Station: RSOC Adelaide (-34.9203°S, 138.6086°E, 7° minimum elevation mask)
+# Reference XRS Feed: NOAA / NASA GOES-R X-Ray Sensor (0.1-0.8 nm / 1-8 Å primary stream)
 R_EARTH_KM = 6378.137
 ALT_KM = 550.0
 SMA_KM = R_EARTH_KM + ALT_KM
@@ -317,6 +318,10 @@ def toggle_operator_guide():
     st.session_state.show_guide = not st.session_state.show_guide
 
 
+def toggle_simulation_bar():
+    st.session_state.show_sim_bar = not st.session_state.show_sim_bar
+
+
 @st.cache_resource
 def load_trained_ai():
     hist_df = pd.read_csv("solaria_data/goes16_may2024_flares.csv")
@@ -352,7 +357,8 @@ def get_noaa_reference_telemetry(window_label: str = "6 Hour"):
     raw = pd.DataFrame(r.json())
     raw = raw[raw["energy"] == "0.1-0.8nm"].copy()
     raw["time"] = pd.to_datetime(raw["time_tag"], utc=True)
-    raw = raw.sort_values("time")
+    raw["flux"] = pd.to_numeric(raw["flux"], errors="coerce")
+    raw = raw.dropna(subset=["flux"]).sort_values("time")
 
     if window_label == "6 Hour":
         return raw.tail(360)
@@ -463,7 +469,7 @@ def run_onboard_pipeline(
         "ground_station": "RSOC-ADELAIDE",
         "gs_coords": {"lat": GS_LAT_DEG, "lon": GS_LON_DEG, "elev_mask_deg": MIN_ELEV_DEG},
         "sample_utc": sample_utc,
-        "mode": f"SIMULATED_{sim_label}_INJECTION" if simulated_injection else "GOES-19_REF_SIM_PAYLOAD",
+        "mode": f"SIMULATED_{sim_label}_INJECTION" if simulated_injection else "GOES-R_XRS_NOAA_NASA",
         "flare_class": f_class,
         "flux_w_m2": round(current_flux, 8),
         "slope_wm2_min": round(float(np.mean(d1)), 10),
@@ -523,7 +529,7 @@ def build_seed_timeline(df: pd.DataFrame, model) -> list[dict]:
                 "Class": f_cls,
                 "AI Output": ai_label,
                 "Priority": prio,
-                "Log Message": f"Ingesting US NOAA GOES-19 reference X-ray flux ({val:.2e} W/m²)"
+                "Log Message": f"Ingesting NOAA/NASA GOES-R XRS 0.1–0.8 nm flux ({val:.2e} W/m²)"
             })
         else:
             if band != prev_band:
@@ -557,23 +563,34 @@ if "sim_pass_active" not in st.session_state:
     st.session_state.sim_pass_active = False
 if "show_guide" not in st.session_state:
     st.session_state.show_guide = False
+if "show_sim_bar" not in st.session_state:
+    st.session_state.show_sim_bar = True
 
-# Header: Title, Operator Guide Toggle & Live UTC / Adelaide Clock
-col_title, col_guide_btn, col_clock = st.columns([2.7, 0.85, 1.85], vertical_alignment="center")
+# Header: Title, Controls (Guide + Hide Sim) & Live UTC / Adelaide Clock
+col_title, col_sim_btn, col_guide_btn, col_clock = st.columns([2.4, 0.85, 0.85, 1.65], vertical_alignment="center")
 with col_title:
     st.markdown(
         "<div style='font-family:\"JetBrains Mono\",Consolas,monospace; font-size:1.38rem; font-weight:700; color:#f0f3f8; letter-spacing:0.03em; line-height:1.25;'>"
         "SOLARIA-3U // RSOC GROUND CONTROL</div>"
         "<div style='font-family:\"JetBrains Mono\",Consolas,monospace; font-size:0.84rem; color:#8c93a2; margin-top:5px;'>"
-        "550 km Dawn-Dusk Sun-Synchronous Orbit &bull; Onboard Flare AI &amp; Store-and-Forward Downlink to Adelaide"
+        "550 km Dawn-Dusk Sun-Synchronous Orbit &bull; NOAA/NASA GOES-R XRS Reference &amp; Adelaide Downlink"
         "</div>",
         unsafe_allow_html=True
     )
 
-with col_guide_btn:
-    btn_label = "Hide Guide" if st.session_state.show_guide else "Operator Guide"
+with col_sim_btn:
+    sim_btn_label = "Hide Sim" if st.session_state.show_sim_bar else "Show Sim"
     st.button(
-        btn_label,
+        sim_btn_label,
+        use_container_width=True,
+        key="toggle_sim_bar_btn",
+        on_click=toggle_simulation_bar
+    )
+
+with col_guide_btn:
+    guide_btn_label = "Hide Guide" if st.session_state.show_guide else "Operator Guide"
+    st.button(
+        guide_btn_label,
         use_container_width=True,
         key="toggle_guide_btn",
         on_click=toggle_operator_guide
@@ -620,38 +637,42 @@ with col_clock:
     """, height=92)
 
 guide_note(
-    "<b>Mission &amp; Clock Header:</b> <b>SOLARIA-3U</b> models a 3U space-weather CubeSat in a <b>550 km Dawn-Dusk Sun-Synchronous Orbit</b> (an orbit tuned using Earth's equatorial bulge—called <code>J2</code>—so the orbital plane stays aligned with the day-night boundary for steady solar power and thermal stability). "
-    "<b>UTC / Adelaide</b> shows global mission time alongside Adelaide local time, and <b>POLL</b> counts down the 60-second telemetry refresh interval."
+    "<b>Mission &amp; Clock Header:</b> <b>SOLARIA-3U</b> models a 3U space-weather CubeSat in a <b>550 km Dawn-Dusk Sun-Synchronous Orbit</b>, validated against the joint NOAA/NASA GOES-R X-Ray Sensor (XRS) 0.1–0.8 nm stream. "
+    "Use <b>Hide Sim / Show Sim</b> to collapse or restore the simulation bar, and <b>Operator Guide</b> to toggle explanatory notes."
 )
 
-# 00 // Operator Simulation Controls
-st.markdown('<div class="ops-section-hdr">00 // Operator Simulation &amp; Fault Injection</div>', unsafe_allow_html=True)
-col_flare_box, col_pass_box = st.columns([3.5, 1.5], vertical_alignment="top")
+# 00 // Operator Simulation Controls (collapsible)
+if st.session_state.show_sim_bar:
+    st.markdown('<div class="ops-section-hdr">00 // Operator Simulation &amp; Fault Injection</div>', unsafe_allow_html=True)
+    col_flare_box, col_pass_box = st.columns([3.5, 1.5], vertical_alignment="top")
 
-with col_flare_box:
-    with st.container(border=True, key="flare_sim_card"):
-        st.markdown('<div class="ctrl-sub-hdr">Solar Flare Injection</div>', unsafe_allow_html=True)
-        c_tog, c_preset = st.columns([1.1, 2.9], vertical_alignment="center")
-        with c_tog:
-            inject_flare = st.toggle("Inject Flare", value=False, key="inject_flare_toggle")
-        with c_preset:
-            selected_preset = st.selectbox(
-                "Flare Preset",
-                options=list(FLARE_PRESETS.keys()),
-                index=5,
-                key="sim_flare_preset"
-            )
+    with col_flare_box:
+        with st.container(border=True, key="flare_sim_card"):
+            st.markdown('<div class="ctrl-sub-hdr">Solar Flare Injection</div>', unsafe_allow_html=True)
+            c_tog, c_preset = st.columns([1.1, 2.9], vertical_alignment="center")
+            with c_tog:
+                inject_flare = st.toggle("Inject Flare", value=False, key="inject_flare_toggle")
+            with c_preset:
+                selected_preset = st.selectbox(
+                    "Flare Preset",
+                    options=list(FLARE_PRESETS.keys()),
+                    index=5,
+                    key="sim_flare_preset"
+                )
 
-with col_pass_box:
-    with st.container(border=True, key="pass_sim_card"):
-        st.markdown('<div class="ctrl-sub-hdr">Adelaide Ground Pass</div>', unsafe_allow_html=True)
-        if st.button("Simulate Adelaide Pass", use_container_width=True, key="sim_adl_pass_btn"):
-            st.session_state.sim_pass_active = True
+    with col_pass_box:
+        with st.container(border=True, key="pass_sim_card"):
+            st.markdown('<div class="ctrl-sub-hdr">Adelaide Ground Pass</div>', unsafe_allow_html=True)
+            if st.button("Simulate Adelaide Pass", use_container_width=True, key="sim_adl_pass_btn"):
+                st.session_state.sim_pass_active = True
 
-guide_note(
-    "<b>Simulation Controls:</b> Toggle <b>Inject Flare</b> and choose a <b>Flare Preset</b> from the dropdown to test how the onboard classifier, priority queue, and bus state respond. "
-    "Click <b>Simulate Adelaide Pass</b> to force a simulated ground-station pass and flush queued packets into the archive."
-)
+    guide_note(
+        "<b>Simulation Controls:</b> Toggle <b>Inject Flare</b> and choose a <b>Flare Preset</b> from the dropdown to test how the onboard classifier, priority queue, and bus state respond. "
+        "Click <b>Simulate Adelaide Pass</b> to force a simulated ground-station pass and flush queued packets into the archive."
+    )
+else:
+    inject_flare = False
+    selected_preset = st.session_state.get("sim_flare_preset", "X4.2")
 
 sim_class_letter, sim_magnitude = FLARE_PRESETS[selected_preset]
 sim_flare_label = selected_preset
@@ -824,15 +845,15 @@ def render_mission_console():
                 <div class="cell-v {queue_cls}">{queue_label}</div>
             </div>
             <div class="cell">
-                <div class="cell-k">Latest NOAA GOES Sample</div>
+                <div class="cell-k">GOES-R XRS Sample (NOAA/NASA)</div>
                 <div class="cell-v">{res["sample_utc"]}</div>
             </div>
         </div>
     """, unsafe_allow_html=True)
 
     guide_note(
-        "<b>Adelaide Pass &amp; Queue:</b> <code>AOS</code> (<i>Acquisition of Signal</i>) means the satellite is above the <code>7°</code> horizon mask at the Adelaide ground station; <code>LOS</code> (<i>Loss of Signal</i>) means it is below the horizon and holding packets in its <b>Store &amp; Forward Buffer</b> (<code>PKT</code> = packets, <code>B</code> = bytes) until contact. "
-        "<b>Latest NOAA GOES Sample</b> comes from the US National Oceanic and Atmospheric Administration's Geostationary Operational Environmental Satellite X-ray sensor."
+        "<b>Adelaide Pass &amp; Queue:</b> <code>AOS</code> (<i>Acquisition of Signal</i>) means the satellite is above the <code>7°</code> horizon mask at the Adelaide ground station; <code>LOS</code> (<i>Loss of Signal</i>) means it is below the horizon and holding packets in its <b>Store &amp; Forward Buffer</b> until contact. "
+        "<b>GOES-R XRS Sample (NOAA/NASA)</b> shows the exact UTC timestamp of the latest primary 0.1–0.8 nm (1–8 Å) X-ray sample."
     )
 
     # Core Payload & AI KPI Strip
@@ -843,9 +864,8 @@ def render_mission_console():
     m4.metric("Payload Compression", f"{res['reduction_pct']:.1f}%", f"{res['compressed_bytes']} B / {res['raw_bytes']:,} B", delta_color="off")
 
     guide_note(
-        "<b>Key Readouts:</b> <b>Solar X-Ray Class</b> measures solar X-ray brightness in watts per square meter (<code>W/m²</code>) across <code>B</code>, <code>C</code>, <code>M</code>, and <code>X</code> bands. "
-        "<b>Onboard Flare AI</b> is a machine-learning classifier (<code>RandomForestClassifier</code>) that separates <b>MINOR (B/C)</b> from <b>MAJOR (M/X)</b> flare trends along with confidence (%) and compute time (<code>ms</code>). "
-        "<b>Downlink Priority</b> sets how urgently frames are sent, and <b>Payload Compression</b> shows how much packet size is trimmed compared to sending the full 6-hour raw history."
+        "<b>Key Readouts:</b> <b>Solar X-Ray Class</b> is computed directly from the GOES-R XRS 0.1–0.8 nm flux (<code>W/m²</code>) at the timestamp shown in Section 01. "
+        "<b>Onboard Flare AI</b> runs a <code>RandomForestClassifier</code> over the last 5 samples, <b>Downlink Priority</b> reflects flare severity, and <b>Payload Compression</b> compares packet size against the raw window."
     )
 
     # 02 // Spacecraft Bus [Simulated]
@@ -874,7 +894,7 @@ def render_mission_console():
     """, unsafe_allow_html=True)
 
     guide_note(
-        "<b>Spacecraft Bus [Simulated]:</b> Modeled core spacecraft health—<b>Batt V</b> (battery voltage), <b>Batt SoC</b> (State of Charge / battery percentage), <b>Solar</b> array power (<code>W</code>), <b>OBC Temp</b> (On-Board Computer temperature), <b>Payload Temp</b> (space-weather sensor temperature), <b>CPU</b> processor load, and <b>Storage</b> flash usage."
+        "<b>Spacecraft Bus [Simulated]:</b> Modeled core spacecraft health—<b>Batt V</b>, <b>Batt SoC</b>, <b>Solar</b> array power, <b>OBC Temp</b>, <b>Payload Temp</b>, <b>CPU</b> load, and <b>Storage</b> flash usage."
     )
 
     # 03 // Flux Trace & 04 // Downlink Frame
@@ -896,11 +916,10 @@ def render_mission_console():
                 label_visibility="collapsed"
             )
 
-        plot_times = list(pd.to_datetime(times, utc=True))
-        plot_flux = list(flux)
-        if now_utc > plot_times[-1]:
-            plot_times.append(now_utc)
-            plot_flux.append(res["current_flux"])
+        plot_times = pd.to_datetime(times, utc=True)
+        plot_flux = np.asarray(flux, dtype=float)
+        latest_sample_t = plot_times[-1]
+        latest_sample_f = float(plot_flux[-1])
 
         x_axis_fmt = "%H:%M" if selected_window == "6 Hour" else "%b %d %H:%M"
         tick_vals = [10.0 ** exp for exp in range(-8, -2)]
@@ -914,10 +933,10 @@ def render_mission_console():
             {"Level": f"M-CLASS ({format_pow10(1e-5)})", "Value": 1e-5, "Color": "#8a6d3b"},
             {"Level": f"C-CLASS ({format_pow10(1e-6)})", "Value": 1e-6, "Color": "#4c6b53"},
         ])
-        now_marker_df = pd.DataFrame([{
-            "UTC": now_utc,
-            "Flux": res["current_flux"],
-            "Label": f"NOW {now_utc.strftime('%H:%M UTC')}"
+        latest_marker_df = pd.DataFrame([{
+            "UTC": latest_sample_t,
+            "Flux": latest_sample_f,
+            "Label": f"SAMPLE {latest_sample_t.strftime('%H:%M UTC')}"
         }])
 
         flux_line = alt.Chart(plot_df).mark_line(
@@ -956,20 +975,20 @@ def render_mission_console():
         rules = alt.Chart(thresholds).mark_rule(strokeDash=[3, 3], strokeWidth=1.1).encode(y="Value:Q", color=alt.Color("Color:N", scale=None))
         labels = alt.Chart(thresholds).mark_text(align="left", dx=5, dy=-6, fontSize=11, font="monospace").encode(x=alt.value(0), y="Value:Q", text="Level:N", color=alt.Color("Color:N", scale=None))
 
-        now_rule = alt.Chart(now_marker_df).mark_rule(strokeDash=[3, 3], strokeWidth=1.3, color="#ff4d4d").encode(x="UTC:T")
-        now_pt = alt.Chart(now_marker_df).mark_point(
+        latest_rule = alt.Chart(latest_marker_df).mark_rule(strokeDash=[3, 3], strokeWidth=1.3, color="#ff4d4d").encode(x="UTC:T")
+        latest_pt = alt.Chart(latest_marker_df).mark_point(
             size=90, filled=True,
             color="#ff4d4d",
             stroke="#ffffff", strokeWidth=1.5
         ).encode(x="UTC:T", y="Flux:Q")
-        now_txt = alt.Chart(now_marker_df).mark_text(
+        latest_txt = alt.Chart(latest_marker_df).mark_text(
             align="right", dx=-8, dy=-11, fontSize=11, font="monospace", fontWeight="bold", color="#ff7b7b"
         ).encode(x="UTC:T", y="Flux:Q", text="Label:N")
 
-        layers = flux_line + rules + labels + now_rule + now_pt + now_txt
+        layers = flux_line + rules + labels + latest_rule + latest_pt + latest_txt
         st.altair_chart(layers.properties(height=370).configure_view(stroke="#262a33", fill="#111317"), use_container_width=True)
         guide_note(
-            f"<b>X-Ray Flux Trace ({selected_window}):</b> Shows solar X-ray intensity on a logarithmic scale (<code>10⁻⁸</code> to <code>10⁻³ W/m²</code>, where each step is 10x larger) across the selected <b>6 Hour</b>, <b>3 Day</b>, or <b>6 Day</b> window. Dashed horizontal lines mark <b>C</b>, <b>M</b>, and <b>X</b> flare thresholds; the red marker shows the current UTC reading."
+            f"<b>X-Ray Flux Trace ({selected_window}):</b> Plots actual NOAA/NASA GOES-R XRS 0.1–0.8 nm 1-minute samples (no synthetic clock extrapolation), marked at the latest sample timestamp (<code>{latest_sample_t.strftime('%H:%M UTC')}</code>)."
         )
 
     with col_json:
@@ -1005,7 +1024,7 @@ def render_mission_console():
             </div>
         """, unsafe_allow_html=True)
         guide_note(
-            "<b>Downlink Frame:</b> Shows the latest telemetry packet—<b>5-Min Flux Change</b> is the average rate of change over the last 5 samples (positive means X-rays are rising). Below it, <b>BUFFERED</b> frames are waiting for an Adelaide pass and <b>DOWNLINKED</b> frames have been transmitted."
+            "<b>Downlink Frame:</b> Shows the latest telemetry packet generated from the GOES-R XRS sample timestamp above."
         )
 
     # 05 // Committed 550 km Dawn-Dusk J2 SSO Ground Track + 3D Globe
@@ -1254,7 +1273,6 @@ def render_mission_console():
                 globeCtx.arc(cx, cy, r, 0, Math.PI * 2);
                 globeCtx.clip();
 
-                // Stroke visible coastline segments without closePath() across clipped/limb jumps
                 globeCtx.strokeStyle = 'rgba(205, 224, 214, 0.80)';
                 globeCtx.lineWidth = 1.1;
                 for (const ring of worldRings) {{
@@ -1364,8 +1382,7 @@ def render_mission_console():
     """, height=525)
 
     guide_note(
-        "<b>Ground Track &amp; 3D Globe:</b> The left map shows the satellite's path over Earth (blue = past orbit, gold/red = upcoming orbit), the red circle is the current satellite position, the white diamond is Adelaide, and the dashed ring shows the ground visibility footprint at a <code>7°</code> minimum look angle. "
-        "The right globe centers on the satellite's current position in 3D."
+        "<b>Ground Track &amp; 3D Globe:</b> Left 2D ground track and right 3D globe centered on SOLARIA-3U in its 550 km Dawn-Dusk J2 SSO orbit, with Adelaide's <code>7°</code> elevation footprint."
     )
 
     # 06 // Adelaide Downlink Archive (when frames received) & Event Log
@@ -1376,7 +1393,7 @@ def render_mission_console():
     st.markdown('<div class="ops-section-hdr">06 // Event Log</div>', unsafe_allow_html=True)
     st.dataframe(pd.DataFrame(st.session_state.event_log[::-1]), use_container_width=True, hide_index=True)
     guide_note(
-        "<b>Archive &amp; Event Log:</b> Any packets received during an Adelaide pass appear in the downlink archive as acknowledged (<code>ACK</code>). The <b>Event Log</b> records notable changes in solar flare band, AI classification, flare injections, and ground passes."
+        "<b>Archive &amp; Event Log:</b> Shows acknowledged packets from Adelaide passes and regime/AI/injection events from the GOES-R XRS stream."
     )
 
 
