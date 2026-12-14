@@ -25,11 +25,10 @@ st.markdown("""
     header[data-testid="stHeader"] { background-color: transparent; }
     .block-container { padding-top: 1.35rem; padding-bottom: 2.2rem; max-width: 1480px; }
 
-    /* Snap layout updates immediately without staggered fade/drift animations */
-    .stApp *,
-    .stApp *::before,
-    .stApp *::after {
-        animation: none !important;
+    /* Prevent Streamlit's dimming/ghosting on stale elements without breaking widget transitions */
+    [data-stale="true"],
+    div[data-testid="stVerticalBlock"] [data-stale="true"] {
+        opacity: 1 !important;
         transition: none !important;
     }
 
@@ -75,6 +74,7 @@ st.markdown("""
         font-size: 0.88rem;
         font-weight: 600;
         height: 46px;
+        transition: background-color 0.12s ease, border-color 0.12s ease;
     }
     div[data-testid="stButton"] button:hover {
         border-color: #6b9ac4;
@@ -321,11 +321,7 @@ GS_LAT_DEG = -34.9203
 GS_LON_DEG = 138.6086
 GS_ALT_KM = 0.05
 
-WINDOW_ENDPOINTS = {
-    "6 Hour": "https://services.swpc.noaa.gov/json/goes/primary/xrays-6-hour.json",
-    "3 Day": "https://services.swpc.noaa.gov/json/goes/primary/xrays-3-day.json",
-    "6 Day": "https://services.swpc.noaa.gov/json/goes/primary/xrays-7-day.json",
-}
+GOES_7DAY_URL = "https://services.swpc.noaa.gov/json/goes/primary/xrays-7-day.json"
 
 FLARE_PRESETS = {
     "C2.5": ("C", 2.5),
@@ -391,23 +387,34 @@ def load_trained_ai():
 
 
 @st.cache_data(ttl=60)
-def get_noaa_reference_telemetry(window_label: str = "6 Hour"):
-    url = WINDOW_ENDPOINTS.get(window_label, WINDOW_ENDPOINTS["6 Hour"])
-    r = requests.get(url, timeout=15)
+def fetch_noaa_7day_stream() -> pd.DataFrame:
+    r = requests.get(GOES_7DAY_URL, timeout=15)
     r.raise_for_status()
     raw = pd.DataFrame(r.json())
     raw = raw[raw["energy"] == "0.1-0.8nm"].copy()
     raw["time"] = pd.to_datetime(raw["time_tag"], utc=True)
     raw["flux"] = pd.to_numeric(raw["flux"], errors="coerce")
-    raw = raw.dropna(subset=["flux"]).sort_values("time")
+    return raw.dropna(subset=["flux"]).sort_values("time").reset_index(drop=True)
 
+
+def slice_telemetry_window(full_df: pd.DataFrame, window_label: str) -> pd.DataFrame:
     if window_label == "6 Hour":
-        return raw.tail(360)
+        return full_df.tail(360).copy()
     if window_label == "3 Day":
-        cutoff = raw["time"].max() - pd.Timedelta(days=3)
-        return raw[raw["time"] >= cutoff]
-    cutoff = raw["time"].max() - pd.Timedelta(days=6)
-    return raw[raw["time"] >= cutoff]
+        cutoff = full_df["time"].max() - pd.Timedelta(days=3)
+        sub = full_df[full_df["time"] >= cutoff]
+        # Keep every 3rd sample (~1,440 pts) + exact latest sample for snappy rendering
+        sampled = sub.iloc[::3]
+        if sampled.index[-1] != sub.index[-1]:
+            sampled = pd.concat([sampled, sub.tail(1)])
+        return sampled.copy()
+    cutoff = full_df["time"].max() - pd.Timedelta(days=6)
+    sub = full_df[full_df["time"] >= cutoff]
+    # Keep every 6th sample (~1,440 pts) + exact latest sample for snappy rendering
+    sampled = sub.iloc[::6]
+    if sampled.index[-1] != sub.index[-1]:
+        sampled = pd.concat([sampled, sub.tail(1)])
+    return sampled.copy()
 
 
 def classify_flux_level(val: float):
@@ -727,6 +734,107 @@ sim_class_letter, sim_magnitude = FLARE_PRESETS[selected_preset]
 sim_flare_label = selected_preset
 
 
+@st.fragment
+def render_flux_chart_panel(full_df: pd.DataFrame, is_flare_injected: bool, flare_letter: str, flare_mag: float):
+    selected_window = st.session_state.get("flux_time_window", "6 Hour")
+    hdr_col, win_col = st.columns([1.45, 1.0], vertical_alignment="center")
+    with hdr_col:
+        st.markdown(
+            f'<div class="ops-section-hdr" style="margin-top:4px;">X-Ray Flux Trace (0.1–0.8 nm, {selected_window})</div>',
+            unsafe_allow_html=True
+        )
+    with win_col:
+        st.segmented_control(
+            "Time Window",
+            options=["6 Hour", "3 Day", "6 Day"],
+            default=selected_window,
+            key="flux_time_window",
+            label_visibility="collapsed"
+        )
+
+    active_window = st.session_state.get("flux_time_window", "6 Hour")
+    chart_df = slice_telemetry_window(full_df, active_window)
+    plot_times = pd.to_datetime(chart_df["time"], utc=True)
+    plot_flux = chart_df["flux"].values.astype(float).copy()
+
+    if is_flare_injected:
+        sim_ramp = build_simulated_flare_ramp(float(plot_flux[-9]), flare_letter, flare_mag)
+        plot_flux[-len(sim_ramp):] = sim_ramp
+
+    latest_sample_t = plot_times.iloc[-1]
+    latest_sample_f = float(plot_flux[-1])
+
+    x_axis_fmt = "%H:%M" if active_window == "6 Hour" else "%b %d %H:%M"
+    tick_vals = [10.0 ** exp for exp in range(-8, -2)]
+    plot_df = pd.DataFrame({
+        "UTC": plot_times,
+        "Flux": plot_flux,
+        "FluxLabel": [f"{f:.2e}" for f in plot_flux]
+    })
+    thresholds = pd.DataFrame([
+        {"Level": f"X-CLASS ({format_pow10(1e-4)})", "Value": 1e-4, "Color": "#8c4646"},
+        {"Level": f"M-CLASS ({format_pow10(1e-5)})", "Value": 1e-5, "Color": "#8a6d3b"},
+        {"Level": f"C-CLASS ({format_pow10(1e-6)})", "Value": 1e-6, "Color": "#4c6b53"},
+    ])
+    latest_marker_df = pd.DataFrame([{
+        "UTC": latest_sample_t,
+        "Flux": latest_sample_f,
+        "Label": f"SAMPLE {latest_sample_t.strftime('%H:%M UTC')}"
+    }])
+
+    flux_line = alt.Chart(plot_df).mark_line(
+        color="#d96b6b" if is_flare_injected else "#9bb0c1",
+        strokeWidth=2.0
+    ).encode(
+        x=alt.X(
+            "UTC:T",
+            title="UTC",
+            axis=alt.Axis(
+                format=x_axis_fmt,
+                gridColor="#1b1e24",
+                domainColor="#2c303a",
+                labelColor="#8c93a2",
+                titleColor="#8c93a2"
+            )
+        ),
+        y=alt.Y(
+            "Flux:Q",
+            scale=alt.Scale(type="log", domain=[1e-8, 1e-3]),
+            axis=alt.Axis(
+                values=tick_vals,
+                labelExpr="datum.value == 1e-8 ? '10⁻⁸' : datum.value == 1e-7 ? '10⁻⁷' : datum.value == 1e-6 ? '10⁻⁶' : datum.value == 1e-5 ? '10⁻⁵' : datum.value == 1e-4 ? '10⁻⁴' : '10⁻³'",
+                title="Flux (W/m²)",
+                gridColor="#1b1e24",
+                domainColor="#2c303a",
+                labelColor="#8c93a2",
+                titleColor="#8c93a2"
+            )
+        ),
+        tooltip=[
+            alt.Tooltip("UTC:T", format="%Y-%m-%d %H:%M UTC"),
+            alt.Tooltip("FluxLabel:N", title="Flux (W/m²)")
+        ]
+    )
+    rules = alt.Chart(thresholds).mark_rule(strokeDash=[3, 3], strokeWidth=1.1).encode(y="Value:Q", color=alt.Color("Color:N", scale=None))
+    labels = alt.Chart(thresholds).mark_text(align="left", dx=5, dy=-6, fontSize=11, font="monospace").encode(x=alt.value(0), y="Value:Q", text="Level:N", color=alt.Color("Color:N", scale=None))
+
+    latest_rule = alt.Chart(latest_marker_df).mark_rule(strokeDash=[3, 3], strokeWidth=1.3, color="#ff4d4d").encode(x="UTC:T")
+    latest_pt = alt.Chart(latest_marker_df).mark_point(
+        size=90, filled=True,
+        color="#ff4d4d",
+        stroke="#ffffff", strokeWidth=1.5
+    ).encode(x="UTC:T", y="Flux:Q")
+    latest_txt = alt.Chart(latest_marker_df).mark_text(
+        align="right", dx=-8, dy=-11, fontSize=11, font="monospace", fontWeight="bold", color="#ff7b7b"
+    ).encode(x="UTC:T", y="Flux:Q", text="Label:N")
+
+    layers = flux_line + rules + labels + latest_rule + latest_pt + latest_txt
+    st.altair_chart(layers.properties(height=370).configure_view(stroke="#262a33", fill="#111317"), use_container_width=True)
+    guide_note(
+        f"<b>X-Ray Flux Trace ({active_window}):</b> Plots NOAA/NASA GOES-R XRS 0.1–0.8 nm telemetry, marked at the latest sample timestamp (<code>{latest_sample_t.strftime('%H:%M UTC')}</code>)."
+    )
+
+
 @st.fragment(run_every="60s")
 def render_mission_console():
     if "frame_seq" not in st.session_state:
@@ -738,22 +846,15 @@ def render_mission_console():
     force_downlink = st.session_state.sim_pass_active
     link_active = in_aos or force_downlink
 
-    latest_6h_df = get_noaa_reference_telemetry("6 Hour").copy()
-    selected_window = st.session_state.get("flux_time_window", "6 Hour")
-    chart_df = get_noaa_reference_telemetry(selected_window).copy()
+    full_7d_df = fetch_noaa_7day_stream()
+    latest_6h_df = full_7d_df.tail(360).copy()
 
     flux_6h = latest_6h_df["flux"].values.copy()
     times_6h = latest_6h_df["time"].values
 
-    flux = chart_df["flux"].values.copy()
-    times = chart_df["time"].values
-
     if inject_flare:
         sim_ramp_6h = build_simulated_flare_ramp(float(flux_6h[-9]), sim_class_letter, sim_magnitude)
         flux_6h[-len(sim_ramp_6h):] = sim_ramp_6h
-
-        sim_ramp = build_simulated_flare_ramp(float(flux[-9]), sim_class_letter, sim_magnitude)
-        flux[-len(sim_ramp):] = sim_ramp
 
     res = run_onboard_pipeline(flux_6h, times_6h, ai_model, inject_flare, sim_flare_label, st.session_state.frame_seq)
     is_alert = res["pred"] == 1 or res["current_flux"] >= 1e-5
@@ -946,99 +1047,11 @@ def render_mission_console():
         "<b>Spacecraft Bus [Simulated]:</b> Modeled core spacecraft health—<b>Batt V</b>, <b>Batt SoC</b>, <b>Solar</b> array power, <b>OBC Temp</b>, <b>Payload Temp</b>, <b>CPU</b> load, and <b>Storage</b> flash usage."
     )
 
-    # X-Ray Flux Trace & Downlink Frame
+    # X-Ray Flux Trace (isolated fragment) & Downlink Frame
     col_chart, col_json = st.columns([2, 1])
 
     with col_chart:
-        hdr_col, win_col = st.columns([1.45, 1.0], vertical_alignment="center")
-        with hdr_col:
-            st.markdown(
-                f'<div class="ops-section-hdr" style="margin-top:4px;">X-Ray Flux Trace (0.1–0.8 nm, {selected_window})</div>',
-                unsafe_allow_html=True
-            )
-        with win_col:
-            st.segmented_control(
-                "Time Window",
-                options=["6 Hour", "3 Day", "6 Day"],
-                default=selected_window,
-                key="flux_time_window",
-                label_visibility="collapsed"
-            )
-
-        plot_times = pd.to_datetime(times, utc=True)
-        plot_flux = np.asarray(flux, dtype=float)
-        latest_sample_t = plot_times[-1]
-        latest_sample_f = float(plot_flux[-1])
-
-        x_axis_fmt = "%H:%M" if selected_window == "6 Hour" else "%b %d %H:%M"
-        tick_vals = [10.0 ** exp for exp in range(-8, -2)]
-        plot_df = pd.DataFrame({
-            "UTC": plot_times,
-            "Flux": plot_flux,
-            "FluxLabel": [f"{f:.2e}" for f in plot_flux]
-        })
-        thresholds = pd.DataFrame([
-            {"Level": f"X-CLASS ({format_pow10(1e-4)})", "Value": 1e-4, "Color": "#8c4646"},
-            {"Level": f"M-CLASS ({format_pow10(1e-5)})", "Value": 1e-5, "Color": "#8a6d3b"},
-            {"Level": f"C-CLASS ({format_pow10(1e-6)})", "Value": 1e-6, "Color": "#4c6b53"},
-        ])
-        latest_marker_df = pd.DataFrame([{
-            "UTC": latest_sample_t,
-            "Flux": latest_sample_f,
-            "Label": f"SAMPLE {latest_sample_t.strftime('%H:%M UTC')}"
-        }])
-
-        flux_line = alt.Chart(plot_df).mark_line(
-            color="#d96b6b" if inject_flare else "#9bb0c1",
-            strokeWidth=2.0
-        ).encode(
-            x=alt.X(
-                "UTC:T",
-                title="UTC",
-                axis=alt.Axis(
-                    format=x_axis_fmt,
-                    gridColor="#1b1e24",
-                    domainColor="#2c303a",
-                    labelColor="#8c93a2",
-                    titleColor="#8c93a2"
-                )
-            ),
-            y=alt.Y(
-                "Flux:Q",
-                scale=alt.Scale(type="log", domain=[1e-8, 1e-3]),
-                axis=alt.Axis(
-                    values=tick_vals,
-                    labelExpr="datum.value == 1e-8 ? '10⁻⁸' : datum.value == 1e-7 ? '10⁻⁷' : datum.value == 1e-6 ? '10⁻⁶' : datum.value == 1e-5 ? '10⁻⁵' : datum.value == 1e-4 ? '10⁻⁴' : '10⁻³'",
-                    title="Flux (W/m²)",
-                    gridColor="#1b1e24",
-                    domainColor="#2c303a",
-                    labelColor="#8c93a2",
-                    titleColor="#8c93a2"
-                )
-            ),
-            tooltip=[
-                alt.Tooltip("UTC:T", format="%Y-%m-%d %H:%M UTC"),
-                alt.Tooltip("FluxLabel:N", title="Flux (W/m²)")
-            ]
-        )
-        rules = alt.Chart(thresholds).mark_rule(strokeDash=[3, 3], strokeWidth=1.1).encode(y="Value:Q", color=alt.Color("Color:N", scale=None))
-        labels = alt.Chart(thresholds).mark_text(align="left", dx=5, dy=-6, fontSize=11, font="monospace").encode(x=alt.value(0), y="Value:Q", text="Level:N", color=alt.Color("Color:N", scale=None))
-
-        latest_rule = alt.Chart(latest_marker_df).mark_rule(strokeDash=[3, 3], strokeWidth=1.3, color="#ff4d4d").encode(x="UTC:T")
-        latest_pt = alt.Chart(latest_marker_df).mark_point(
-            size=90, filled=True,
-            color="#ff4d4d",
-            stroke="#ffffff", strokeWidth=1.5
-        ).encode(x="UTC:T", y="Flux:Q")
-        latest_txt = alt.Chart(latest_marker_df).mark_text(
-            align="right", dx=-8, dy=-11, fontSize=11, font="monospace", fontWeight="bold", color="#ff7b7b"
-        ).encode(x="UTC:T", y="Flux:Q", text="Label:N")
-
-        layers = flux_line + rules + labels + latest_rule + latest_pt + latest_txt
-        st.altair_chart(layers.properties(height=370).configure_view(stroke="#262a33", fill="#111317"), use_container_width=True)
-        guide_note(
-            f"<b>X-Ray Flux Trace ({selected_window}):</b> Plots NOAA/NASA GOES-R XRS 0.1–0.8 nm 1-minute samples, marked at the latest sample timestamp (<code>{latest_sample_t.strftime('%H:%M UTC')}</code>)."
-        )
+        render_flux_chart_panel(full_7d_df, inject_flare, sim_class_letter, sim_magnitude)
 
     with col_json:
         st.markdown('<div class="ops-section-hdr" style="margin-top:4px;">Downlink Frame</div>', unsafe_allow_html=True)
@@ -1141,7 +1154,15 @@ def render_mission_console():
             ];
 
             let worldRings = FALLBACK_RINGS;
-            if (typeof topojson !== 'undefined') {{
+            try {{
+                const cached = localStorage.getItem('solaria_world_rings_v1');
+                if (cached) {{
+                    const parsed = JSON.parse(cached);
+                    if (Array.isArray(parsed) && parsed.length > 20) worldRings = parsed;
+                }}
+            }} catch (e) {{}}
+
+            if (worldRings === FALLBACK_RINGS && typeof topojson !== 'undefined') {{
                 fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json')
                     .then(r => r.ok ? r.json() : Promise.reject())
                     .then(topo => {{
@@ -1153,7 +1174,10 @@ def render_mission_console():
                             if (g.type === 'Polygon') for (const ring of g.coordinates) rings.push(ring);
                             else if (g.type === 'MultiPolygon') for (const poly of g.coordinates) for (const ring of poly) rings.push(ring);
                         }}
-                        if (rings.length > 20) worldRings = rings;
+                        if (rings.length > 20) {{
+                            worldRings = rings;
+                            try {{ localStorage.setItem('solaria_world_rings_v1', JSON.stringify(rings)); }} catch (e) {{}}
+                        }}
                     }})
                     .catch(() => {{}});
             }}
