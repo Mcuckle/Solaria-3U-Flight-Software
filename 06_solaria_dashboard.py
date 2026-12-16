@@ -1333,7 +1333,7 @@ def render_mission_console():
                 const gmst = ((280.46061837 + 360.98564736629 * daysJ2000) % 360.0) * Math.PI / 180;
                 const xEcef = Math.cos(gmst) * xEci + Math.sin(gmst) * yEci;
                 const yEcef = -Math.sin(gmst) * xEci + Math.cos(gmst) * yEci;
-                const zEcef = z_eci;
+                const zEcef = zEci;
 
                 const rXy = Math.hypot(xEcef, yEcef);
                 const lat = Math.atan2(zEcef, rXy) * 180 / Math.PI;
