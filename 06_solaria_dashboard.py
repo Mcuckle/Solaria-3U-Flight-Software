@@ -6,6 +6,7 @@ Flux: NOAA SWPC GOES-R primary XRS, 0.1-0.8 nm. CSS and JavaScript are at the bo
 import json
 import math
 import time
+from contextlib import contextmanager
 
 import altair as alt
 import numpy as np
@@ -30,6 +31,32 @@ BANDS = [  # letter, floor (W/m²), alert level, priority
 ]
 FLOOR = {letter: floor for letter, floor, *_ in BANDS}
 WINDOWS = {"6 Hour": (6, 1), "3 Day": (72, 3), "6 Day": (144, 6)}  # hours, bin minutes
+
+INFO = {  # text behind each "i" button
+    "clock": "**Clock**\n\n**UTC** is the standard world time that mission control uses. Under it is **Adelaide** local time, where our ground station is.\n\n**POLL** counts down to the next data update, about once a minute.",
+    "demo": "**Demo controls**\n\nFor trying things out.\n\n**Inject Flare** adds a pretend solar flare so you can see how the dashboard reacts. It is not real data. **Flare Preset** sets how big it is. Switch it off to go back to real readings.\n\n**Simulate Adelaide Pass** pretends the satellite is overhead now, so it sends down its stored results.",
+    "hero": "**What is the Sun doing right now?**\n\nThe big code is the flare strength. The letters go **B, C, M, X** from weakest to strongest, and each letter is 10 times stronger than the one before. The number fine-tunes it, so B6 is three times B2.\n\n**ROUTINE** means nothing serious. **HIGH PRIORITY** means a strong flare (M or X), or the onboard AI expects one.\n\n**Confidence** is the AI's own score of how sure it is. It is not a guarantee.",
+    "flux": "**X-ray flux now**\n\nHow much X-ray energy from the Sun is arriving, in watts per square metre. More means more solar activity.\n\n`6.4e-07` is short for 0.00000064.\n\nThe readings come from a real US weather satellite (NOAA GOES), standing in for our satellite's own sensor.",
+    "peak": "**24 h peak**\n\nThe strongest reading in the last 24 hours, and the time it happened (UTC).",
+    "count": "**High-priority flares**\n\nHow many flares in the last 3 days were serious enough to be marked HIGH. **0** means a calm few days.",
+    "chart": "**X-ray graph**\n\nThe line shows X-ray strength over time. Higher means stronger, and spikes are usually flares.\n\nEach step up the side is **10 times** stronger. The dashed lines mark where **C**, **M** and **X** class begin. The red dot is the newest reading.\n\nUse the buttons to show 6 hours, 3 days or 6 days.",
+    "table": "**Flare list**\n\nOne row for each flare of C class or stronger in the last 3 days.\n\n**Peak**: when it was strongest. **Class** and **flux**: how strong. **Priority**: whether it matters. **Onboard AI**: what the satellite predicted from the readings just before the peak.\n\n**Downlink**: *Received* means it has been sent to the ground. *Awaiting pass* means it is stored on the satellite until it next flies near Adelaide. *In progress* means it is happening now. Downlinking is simulated.",
+    "orbit": "**Where is the satellite?**\n\nThe orbit is simulated. On the flat map, the **red dot** is the satellite now, the **blue line** is where it has been and the **yellow line** is where it is going (red during a high-priority alert).\n\nThe **white diamond** is the Adelaide ground station. Inside the **dashed ring**, the satellite can talk to Adelaide.\n\nThe globe shows the same thing centred on the satellite.\n\n**Dawn-dusk orbit**: it flies above the line between day and night, so it can see the Sun almost all the time.",
+    "link": "**Can we talk to the satellite?**\n\n**AOS** means yes, it is in range. **LOS** means no, it is out of range.\n\n**EL** is how high it is above Adelaide's horizon in degrees (negative means below it). It needs at least 7. **km** is how far away it is.\n\n**Next pass** is when it is next in range. **Awaiting downlink** counts flares still stored on board.",
+    "packet": "**Downlink packet**\n\nThe short summary the satellite would send down instead of all its raw readings. **B** means bytes, a measure of size. Smaller is quicker to send.\n\nNothing is really transmitted. This is a simulation.",
+    "health": "**Is the satellite OK?**\n\nThese are made-up example values.\n\n**Batt V**: battery voltage. **Batt SoC**: how full the battery is. **Solar**: power from the solar panels. **OBC Temp**: main computer temperature. **Payload Temp**: science instrument temperature. **CPU**: how busy the computer is (IDLE is resting, AI+TX is analysing and sending). **Storage**: onboard memory, out of 2 GB.\n\nAmber means working harder than usual.",
+}
+
+
+@contextmanager
+def card(key):
+    """Wraps an element and pins an "i" help button to its top-right corner."""
+    with st.container(key=f"card_{key}"):
+        with st.container(key=f"tip_{key}"):
+            with st.popover("**i**"):
+                st.markdown(INFO[key])
+        yield
+
 
 def asset(name):
     return ASSETS[name]
@@ -214,71 +241,82 @@ def mission_console():
 
     # 1. The answer first
     high = priority == "HIGH"
-    html(f'<div class="hero {"hi" if high else ""}"><div><div class="hero-sub">{"Simulated flare" if inject_flare else "Latest reading"}</div>'
-         f'<div class="hero-class">{flare_class}</div></div><div><div class="hero-flag">{"HIGH PRIORITY" if high else "ROUTINE"}</div>'
-         f'<div>{reason}</div><div class="hero-sub">Onboard AI: {ai_state}, {conf:.0f}% confidence. Measured {sampled:%d %b %H:%M} UTC</div></div></div>')
+    with card("hero"):
+        html(f'<div class="hero {"hi" if high else ""}"><div><div class="hero-sub">{"Simulated flare" if inject_flare else "Latest reading"}</div>'
+             f'<div class="hero-class">{flare_class}</div></div><div><div class="hero-flag">{"HIGH PRIORITY" if high else "ROUTINE"}</div>'
+             f'<div>{reason}</div><div class="hero-sub">Onboard AI: {ai_state}, {conf:.0f}% confidence. Measured {sampled:%d %b %H:%M} UTC</div></div></div>')
     a, b, c = st.columns(3)
-    a.metric("X-ray flux now", f"{flux:.1e}", "W/m², 0.1–0.8 nm", delta_color="off")
-    b.metric("24 h peak", classify_flux(float(peak.flux))[0], f"{peak.time:%H:%M} UTC", delta_color="off")
-    c.metric("High-priority flares", int((events.Priority == "HIGH").sum()), "last 3 days", delta_color="off")
+    with a, card("flux"):
+        st.metric("X-ray flux now", f"{flux:.1e}", "W/m², 0.1–0.8 nm", delta_color="off")
+    with b, card("peak"):
+        st.metric("24 h peak", classify_flux(float(peak.flux))[0], f"{peak.time:%H:%M} UTC", delta_color="off")
+    with c, card("count"):
+        st.metric("High-priority flares", int((events.Priority == "HIGH").sum()), "last 3 days", delta_color="off")
 
     # 2. The data
-    flux_chart(data)
+    with card("chart"):
+        flux_chart(data)
 
     # 3. The processed downlink product
-    section("Flare data at the ground station, last 3 days")
-    received_until = max(find_pass(t, -60) or 0, ss.sim_pass_at)
-    status = events.time.map(lambda x: "In progress" if x > sampled - pd.Timedelta("10min")
-                             else "Received" if x.timestamp() <= received_until else "Awaiting pass")
-    table = pd.DataFrame({
-        "Peak (UTC)": events.time.map(lambda x: f"{x:%d %b %H:%M}"),
-        "Class": events.Class,
-        "Priority": events.Priority.map({"HIGH": "🔴 HIGH", "ROUTINE": "Routine"}),
-        "X-ray flux (W/m²)": events.Flux.map("{:.1e}".format),
-        "Onboard AI": events["Onboard AI"],
-        "Downlink": status,
-    }).iloc[::-1]
-    if st.toggle("High priority only", key="high_only"):
-        table = table[events.Priority.iloc[::-1] == "HIGH"]
-    if len(table):
-        st.dataframe(table, use_container_width=True, hide_index=True)
-    else:
-        st.caption("No matching flares in the last 3 days.")
+    with card("table"):
+        section("Flare data at the ground station, last 3 days")
+        received_until = max(find_pass(t, -60) or 0, ss.sim_pass_at)
+        status = events.time.map(lambda x: "In progress" if x > sampled - pd.Timedelta("10min")
+                                 else "Received" if x.timestamp() <= received_until else "Awaiting pass")
+        table = pd.DataFrame({
+            "Peak (UTC)": events.time.map(lambda x: f"{x:%d %b %H:%M}"),
+            "Class": events.Class,
+            "Priority": events.Priority.map({"HIGH": "🔴 HIGH", "ROUTINE": "Routine"}),
+            "X-ray flux (W/m²)": events.Flux.map("{:.1e}".format),
+            "Onboard AI": events["Onboard AI"],
+            "Downlink": status,
+        }).iloc[::-1]
+        if st.toggle("High priority only", key="high_only"):
+            table = table[events.Priority.iloc[::-1] == "HIGH"]
+        if len(table):
+            st.dataframe(table, use_container_width=True, hide_index=True)
+        else:
+            st.caption("No matching flares in the last 3 days.")
 
     # 4. Everything else, one click away
-    link_tab, health_tab, orbit_tab = st.tabs(["Ground station link", "Spacecraft health", "Orbit"])
+    orbit_tab, link_tab, health_tab = st.tabs(["Orbit", "Ground station link", "Spacecraft health"])
     with link_tab:
         next_pass = find_pass(t, 60)
         next_text = "In progress" if in_aos else f"{pd.to_datetime(next_pass, unit='s'):%d %b %H:%M}" if next_pass else "None in 48 h"
         waiting = int((status == "Awaiting pass").sum())
-        strip([
-            ("Adelaide pass", f"{'AOS' if in_aos else 'LOS'} // EL {elev:+.1f}° ({slant:,.0f} km)", "st-nom" if in_aos else ""),
-            ("Next pass (UTC)", next_text, ""),
-            ("Flares awaiting downlink", waiting, "st-warn" if waiting else "st-nom"),
-        ])
+        with card("link"):
+            strip([
+                ("Adelaide pass", f"{'AOS' if in_aos else 'LOS'} // EL {elev:+.1f}° ({slant:,.0f} km)", "st-nom" if in_aos else ""),
+                ("Next pass (UTC)", next_text, ""),
+                ("Flares awaiting downlink", waiting, "st-warn" if waiting else "st-nom"),
+            ])
         packet = dict(mission_id="SOLARIA-3U", sample_utc=f"{sampled:%Y-%m-%dT%H:%MZ}", flare_class=flare_class,
                       flux_w_m2=f"{flux:.3e}", onboard_ai=ai_state, priority=priority)
         raw = data.tail(360)[["time", "flux"]].to_json(orient="records", date_format="iso")
         rows = "".join(f'<div class="pkt-row"><span class="pkt-k">{k}</span><span class="pkt-v">{v}</span></div>' for k, v in packet.items())
-        section(f"Latest downlink packet: {len(json.dumps(packet))} B (raw 6 h buffer: {len(raw):,} B)")
-        html(f'<div class="pkt-box" style="min-height:0"><div>{rows}</div></div>')
+        with card("packet"):
+            section(f"Latest downlink packet: {len(json.dumps(packet))} B (raw 6 h buffer: {len(raw):,} B)")
+            html(f'<div class="pkt-box" style="min-height:0"><div>{rows}</div></div>')
     with health_tab:
         busy = inject_flare and high
         load = "st-warn" if busy else "st-nom"
-        st.caption("Simulated values, not live hardware.")
-        strip([
-            ("Batt V", "7.94 V" if busy else "8.22 V", load),
-            ("Batt SoC", "89%" if busy else "94%", "st-nom"),
-            ("Solar", "11.4 W", ""),
-            ("OBC Temp", "31.2 °C" if busy else "24.6 °C", ""),
-            ("Payload Temp", "23.4 °C" if busy else "19.1 °C", ""),
-            ("CPU", "68% (AI+TX)" if busy else "14% (IDLE)", load),
-            ("Storage", "1.83 / 2.00 GB" if busy else "1.84 / 2.00 GB", ""),
-        ])
+        with card("health"):
+            st.caption("Simulated values, not live hardware.")
+            strip([
+                ("Batt V", "7.94 V" if busy else "8.22 V", load),
+                ("Batt SoC", "89%" if busy else "94%", "st-nom"),
+                ("Solar", "11.4 W", ""),
+                ("OBC Temp", "31.2 °C" if busy else "24.6 °C", ""),
+                ("Payload Temp", "23.4 °C" if busy else "19.1 °C", ""),
+                ("CPU", "68% (AI+TX)" if busy else "14% (IDLE)", load),
+                ("Storage", "1.83 / 2.00 GB" if busy else "1.84 / 2.00 GB", ""),
+            ])
     with orbit_tab:
-        config = dict(re=R_EARTH_KM, a=SMA_KM, inc=INC_DEG, mu=MU, j2=J2, minEl=MIN_ELEV_DEG, gsLat=GS_LAT,
-                      gsLon=GS_LON, gsAlt=GS_ALT_KM, alert=high, forceDl=t - ss.sim_pass_at < 60)
-        components.html(asset("geo.html").replace("__CONFIG__", json.dumps(config)), height=640)
+        with card("orbit"):
+            section("Ground track and globe")
+            config = dict(re=R_EARTH_KM, a=SMA_KM, inc=INC_DEG, mu=MU, j2=J2, minEl=MIN_ELEV_DEG, gsLat=GS_LAT,
+                          gsLon=GS_LON, gsAlt=GS_ALT_KM, alert=high, forceDl=t - ss.sim_pass_at < 60)
+            components.html(asset("geo.html").replace("__CONFIG__", json.dumps(config)), height=640)
 
 
 # ---------- Page styling, clock and globe (CSS / HTML / JavaScript) ----------
@@ -371,10 +409,19 @@ div[data-testid="stMetricDelta"] div { color: #9ba3b2 !important; font: .8rem va
 .hi .hero-flag { color: #d96b6b; }
 .hero-sub { color: #9ba3b2; font-size: .82rem; }
 button[data-baseweb="tab"] p, div[data-testid="stExpander"] summary p, div[data-testid="stExpander"] [data-testid="stMarkdownContainer"] p, div[data-testid="stCaptionContainer"] p { color: #cbd3e0 !important; }
+
+/* Info buttons */
+[class*="st-key-card_"] { position: relative; }
+[class*="st-key-card_"] > [class*="st-key-tip_"], [class*="st-key-card_"] > div:has([class*="st-key-tip_"]) { position: absolute !important; top: 6px; right: 6px; z-index: 30; }
+[class*="st-key-card_"] > div:has([class*="st-key-tip_"]), [class*="st-key-tip_"], [class*="st-key-tip_"] div:has(button) { width: 30px !important; min-width: 0 !important; }
+[class*="st-key-tip_"] button { width: 28px !important; height: 28px !important; min-height: 28px !important; padding: 0 !important; border-radius: 50% !important; background: #171b23 !important; border: 1px solid #4a5468 !important; color: #9bc5ea !important; }
+[class*="st-key-tip_"] button svg, [class*="st-key-tip_"] button [data-testid="stIconMaterial"] { display: none !important; }
+[data-testid="stPopoverBody"] { background: #171b23 !important; border: 1px solid #4a5468; max-width: 360px; }
+[data-testid="stPopoverBody"] :is(p, li, strong, em) { color: #e2e6ee !important; font-size: .9rem; }
 """,
 "clock.html": r"""
 <style>
-  #box { box-sizing:border-box; width:100%; background:#131519; border:1px solid #262a33; border-radius:3px; padding:12px 18px; font-family:'JetBrains Mono',Consolas,monospace; display:flex; justify-content:space-between; align-items:center; color:#d8dce3; font-variant-numeric:tabular-nums; user-select:none; }
+  #box { box-sizing:border-box; width:100%; background:#131519; border:1px solid #262a33; border-radius:3px; padding:12px 48px 12px 18px; font-family:'JetBrains Mono',Consolas,monospace; display:flex; justify-content:space-between; align-items:center; color:#d8dce3; font-variant-numeric:tabular-nums; user-select:none; }
   .k { color:#969dab; font-size:11px; letter-spacing:.06em; }
 </style>
 <div id="box">
@@ -560,14 +607,15 @@ model = load_model()
 title_col, clock_col = st.columns([3.1, 1.65], vertical_alignment="center")
 with title_col:
     html('<div class="title">SOLARIA-3U // MISSION CONTROL</div><div class="subtitle">Solar flare watch from a dawn-dusk orbit</div>')
-with clock_col:
+with clock_col, card("clock"):
     components.html(asset("clock.html"), height=94)
 
-with st.expander("Demo controls: inject a flare or simulate a pass"):
-    a, b, c = st.columns([1, 2, 2], vertical_alignment="bottom")
-    inject_flare = a.toggle("Inject Flare", key="inject_flare_toggle")
-    preset = b.selectbox("Flare Preset", PRESETS, index=5, key="sim_flare_preset")
-    c.button("Simulate Adelaide Pass", use_container_width=True, on_click=lambda: ss.update(sim_pass_at=time.time()))
+with card("demo"):
+    with st.expander("Demo controls: inject a flare or simulate a pass"):
+        a, b, c = st.columns([1, 2, 2], vertical_alignment="bottom")
+        inject_flare = a.toggle("Inject Flare", key="inject_flare_toggle")
+        preset = b.selectbox("Flare Preset", PRESETS, index=5, key="sim_flare_preset")
+        c.button("Simulate Adelaide Pass", use_container_width=True, on_click=lambda: ss.update(sim_pass_at=time.time()))
 
 mission_console()
 
