@@ -326,7 +326,10 @@ def picture_tag(name, css="w-img"):
     path = Path(__file__).parent / "guide_images" / f"{name}.png"
     if not path.exists():
         return ""
-    return f'<img class="{css}" src="data:image/png;base64,{base64.b64encode(path.read_bytes()).decode()}">'
+    tag = f'<img class="{css}" src="data:image/png;base64,{base64.b64encode(path.read_bytes()).decode()}">'
+    if css != "w-img":
+        return tag
+    return f'<div class="w-scroll">{tag}</div><div class="w-hint">Swipe the picture sideways to see all of it</div>'
 
 
 def tiles(items):
@@ -372,7 +375,7 @@ def mission_brief():
              '<p>Instead of streaming heavy raw sensor data continuously, it uses lightweight onboard intelligence to filter '
              'incoming solar activity, prioritize critical alerts, and compress telemetry for efficient downlink during brief '
              'ground contact windows.</p></div>')
-        skip_col, next_col = st.columns(2)
+        skip_col, next_col = st.container(key="nav").columns(2)
         skip_col.button("Skip to dashboard", key="brief_skip", use_container_width=True, on_click=open_dashboard)
         next_col.button("Welcome guide", key="brief_next", use_container_width=True, on_click=lambda: ss.update(briefed=True))
 
@@ -399,7 +402,7 @@ def welcome():
             html(f'<div class="welcome">{head}</div>')
             flux_chart(live, height=440)
             html(f'<div class="welcome">{foot}</div>')
-        _, back_col, skip_col, next_col, _ = st.columns([1, 2, 2, 2, 1])
+        _, back_col, skip_col, next_col, _ = st.container(key="nav").columns([1, 2, 2, 2, 1])
         back_col.button("Back", key="back", use_container_width=True, 
                         on_click=lambda: ss.update(step=step - 1) if step else ss.update(briefed=False))
         skip_col.button("Skip to dashboard", key="skip", use_container_width=True, on_click=open_dashboard)
@@ -532,6 +535,35 @@ div[data-testid="stButton"] button:disabled { opacity: .35; }
 @media (max-width: 600px) { .w-grid { grid-template-columns: 1fr; } }
 .st-key-show_welcome { margin-top: 14px; }
 .st-key-show_welcome button { height: 30px !important; min-height: 30px !important; font-size: .75rem !important; }
+
+/* Phones */
+.ops-section-hdr { padding-right: 32px; }
+div[data-testid="stExpander"] summary { padding-right: 40px; }
+.w-scroll { overflow-x: auto; }
+.w-hint { display: none; }
+@media (max-width: 640px) {
+  .block-container { padding-top: 2.75rem; }
+  .title { font-size: 1.1rem; }
+  .hero { padding: 14px 16px; gap: 6px 20px; }
+  .hero-class { font-size: 2.6rem; }
+  .hero-flag { font-size: 1.15rem; }
+  div[data-testid="stHorizontalBlock"]:has(.st-key-card_flux), .st-key-nav div[data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 6px !important; }
+  div[data-testid="stHorizontalBlock"]:has(.st-key-card_flux) > div[data-testid="stColumn"], .st-key-nav div[data-testid="stColumn"] { min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }
+  .st-key-nav div[data-testid="stColumn"]:not(:has(button)) { display: none; }
+  div[data-testid="stMetric"] { padding: 8px; height: 100%; }
+  div[data-testid="stMetricValue"] { font-size: 1.05rem !important; }
+  div[data-testid="stMetricLabel"] { padding-right: 16px; }
+  div[data-testid="stMetricLabel"] p { font-size: .64rem !important; white-space: normal !important; letter-spacing: 0; }
+  div[data-testid="stMetricDelta"] div { font-size: .62rem !important; white-space: normal !important; }
+  button[data-baseweb="tab"] p { font-size: .8rem !important; }
+  div[data-testid="stButton"] button p { font-size: .8rem; }
+  .st-key-card_orbit iframe { height: 540px !important; }
+  [data-testid="stPopoverBody"] { max-width: 90vw; }
+  .w-title { font-size: 1.35rem; }
+  .welcome p { font-size: .95rem; }
+  .w-scroll .w-img { width: 850px !important; max-width: none !important; }
+  .w-hint { display: block; margin-top: 4px; font-size: .75rem; color: #8c93a2; }
+}
 """,
 "clock.html": r"""
 <style>
