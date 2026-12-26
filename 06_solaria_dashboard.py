@@ -1,12 +1,11 @@
 """SOLARIA-3U // RSOC Ground Control: telemetry and store-and-forward downlink simulator.
 
 Orbit: 550 km circular dawn-dusk SSO. Station: RSOC Adelaide, 7 deg elevation mask.
-Flux: NOAA SWPC GOES-R primary XRS, 0.1-0.8 nm. CSS and JavaScript live in solaria_ui/.
+Flux: NOAA SWPC GOES-R primary XRS, 0.1-0.8 nm. CSS and JavaScript are at the bottom of this file.
 """
 import json
 import math
 import time
-from pathlib import Path
 
 import altair as alt
 import numpy as np
@@ -16,7 +15,6 @@ import streamlit as st
 import streamlit.components.v1 as components
 from sklearn.ensemble import RandomForestClassifier
 
-ASSETS = Path(__file__).parent / "solaria_ui"
 R_EARTH_KM, SMA_KM = 6378.137, 6378.137 + 550.0
 INC_DEG, MU, J2 = 97.6, 398600.4418, 1.08263e-3
 MIN_ELEV_DEG = 7.0
@@ -27,27 +25,14 @@ PRESETS = ["C2.5", "C7.0", "M1.8", "M5.4", "X1.5", "X4.2", "X8.5"]
 BANDS = [  # letter, floor (W/m²), alert level, priority
     ("X", 1e-4, "CRITICAL / X-CLASS", "HIGH"),
     ("M", 1e-5, "WARNING / M-CLASS", "HIGH"),
-    ("C", 1e-6, "ELEVATED / C-CLASS", "MEDIUM"),
-    ("B", 1e-7, "NOMINAL / QUIET SUN", "LOW"),
+    ("C", 1e-6, "ELEVATED / C-CLASS", "ROUTINE"),
+    ("B", 1e-7, "NOMINAL / QUIET SUN", "ROUTINE"),
 ]
 FLOOR = {letter: floor for letter, floor, *_ in BANDS}
 WINDOWS = {"6 Hour": (6, 1), "3 Day": (72, 3), "6 Day": (144, 6)}  # hours, bin minutes
 
-GUIDES = {
-    "header": "<b>SOLARIA-3U</b> models a 3U space-weather CubeSat in a <b>550 km dawn-dusk SSO</b> (97.6°), using live <b>GOES-R XRS</b> 0.1–0.8 nm flux and pass geometry for <b>RSOC Adelaide</b>. The clock shows UTC, Adelaide time and a 60 s countdown.",
-    "sim": "The <code>▾</code>/<code>▸</code> arrow hides this bar. <b>Inject Flare</b> replaces the last 8 samples with a ramp to the chosen preset. <b>Simulate Adelaide Pass</b> downlinks all queued frames with <code>ACK</code>.",
-    "queue": "<code>AOS</code> means elevation is at or above the <code>7°</code> mask, <code>LOS</code> below it. <code>EL</code> is elevation and <code>km</code> is slant range. One frame is queued per new sample until a real or simulated pass.",
-    "cards": "<b>Class:</b> B (&lt;10⁻⁶), C, M, X (&ge;10⁻⁴ W/m²). <b>AI:</b> Random Forest (50 trees, depth 5) trained on May 2024 GOES-16 peaks, 6 features from 5 samples. <b>Priority:</b> HIGH for M/X or a major AI verdict, MEDIUM for C, LOW for quiet B. <b>Compression:</b> one packet against the 360-sample raw JSON buffer.",
-    "bus": "Modelled values, not live hardware. They switch from idle to load when an injected flare raises an alert.",
-    "chart": "Log-scale flux with C, M and X thresholds. The 3 and 6 day views show the peak of each 3 or 6 minute bin. The red marker is the latest sample.",
-    "frame": "Latest packet: sample, flux, mean slope over 5 samples, AI verdict and size, then recent frames.",
-    "geo": "Map: past track (blue), next orbit (yellow, red on alert), Adelaide station and its 7° footprint. Globe: centred on the satellite.",
-    "log": "The archive lists acknowledged frames. The event log records regime shifts, ingests, injections, recoveries and downlinks.",
-}
-
-
 def asset(name):
-    return (ASSETS / name).read_text(encoding="utf-8")
+    return ASSETS[name]
 
 
 def html(markup):
@@ -58,19 +43,10 @@ def section(title, style=""):
     html(f'<div class="ops-section-hdr" style="{style}">{title}</div>')
 
 
-def guide(key):
-    if ss.show_guide:
-        html(f'<div class="inline-guide"><span class="guide-pill">Guide Note</span>{GUIDES[key]}</div>')
-
-
 def strip(cells):
     """Row of (label, value, css_class) cells; CSS covers 3 or 7."""
     body = "".join(f'<div class="cell"><div class="cell-k">{k}</div><div class="cell-v {c}">{v}</div></div>' for k, v, c in cells)
     html(f'<div class="strip-{len(cells)}">{body}</div>')
-
-
-def flip(key):
-    ss[key] = not ss[key]
 
 
 def classify_flux(value):
@@ -140,54 +116,35 @@ def adelaide_look(epoch_s):
     return math.degrees(math.asin(rel @ zenith / slant)), slant
 
 
-def analyse(window, model, mode, seq):
-    """Classify the latest sample and size its downlink packet."""
-    flux = window.flux.values
-    started = time.perf_counter()
-    major, ai_state, conf = predict(model, flux[-5:])
-    ms = round((time.perf_counter() - started) * 1000, 2)  # inference only
-
-    current, slope = float(flux[-1]), float(np.gradient(flux[-5:]).mean())
-    f_class, alert_level, priority = classify_flux(current)
-    priority = "HIGH" if major else priority
-    sample_utc = window.time.iat[-1].strftime("%Y-%m-%d %H:%M UTC")
-    raw = [{"t": t.strftime("%Y-%m-%dT%H:%M:%SZ"), "flux_wm2": round(float(f), 9)} for t, f in zip(window.time, flux)]
-    packet = {
-        "mission_id": "SOLARIA-3U", "orbit_baseline": "550KM_DAWN_DUSK_J2_SSO", "frame_seq": seq,
-        "ground_station": "RSOC-ADELAIDE", "gs_coords": {"lat": GS_LAT, "lon": GS_LON, "elev_mask_deg": MIN_ELEV_DEG},
-        "sample_utc": sample_utc, "mode": mode, "flare_class": f_class, "flux_w_m2": round(current, 8),
-        "slope_wm2_min": round(slope, 10), "ai": {"class": ai_state, "conf": round(conf / 100, 3), "ms": ms},
-        "priority": priority,
-    }
-    raw_bytes, size = len(json.dumps(raw).encode()), len(json.dumps(packet).encode())
-    return dict(flux=current, slope=slope, sample_utc=sample_utc, f_class=f_class, alert_level=alert_level,
-                priority=priority, ai_state=ai_state, conf=conf, ms=ms, raw_bytes=raw_bytes, bytes=size,
-                saved=(1 - size / raw_bytes) * 100, alert=major or current >= 1e-5)
+def verdict(flux, ai_major):
+    """The mission's key question: is this high priority, and why?"""
+    if flux >= 1e-5:
+        return "HIGH", "X-ray flux is M-class or above"
+    if ai_major:
+        return "HIGH", "Onboard AI expects a major flare"
+    return "ROUTINE", "Below M-class and the onboard AI sees no major flare"
 
 
-def event_row(ts, event, f_class, ai, priority, message):
-    return {"Timestamp (UTC)": ts, "Event": event, "Class": f_class, "AI Output": ai,
-            "Priority": priority, "Log Message": message}
+def flare_events(df, model, days=3):
+    """Flare peaks of C1 or above, each classified from the 5 samples before it."""
+    f = df.flux
+    peaks = df[(f >= 1e-6) & (f == f.rolling(21, center=True, min_periods=1).max())]
+    peaks = peaks[peaks.time > df.time.iat[-1] - pd.Timedelta(days=days)]
+    peaks = peaks[peaks.time.diff().fillna(pd.Timedelta("1D")) > pd.Timedelta("10min")]
+    rows = []
+    for i, peak in peaks.iterrows():
+        if i >= 5:
+            major, ai, _ = predict(model, f.values[i - 5:i])
+            rows.append((peak.time, classify_flux(peak.flux)[0], peak.flux, ai, verdict(peak.flux, major)[0]))
+    return pd.DataFrame(rows, columns=["time", "Class", "Flux", "Onboard AI", "Priority"])
 
 
-def seed_events(window, model):
-    events, prev = [], None
-    for i in range(5, len(window), 5):
-        value = float(window.flux.iat[i])
-        ts = window.time.iat[i].strftime("%Y-%m-%d %H:%M UTC")
-        f_class, _, priority = classify_flux(value)
-        major, ai, _ = predict(model, window.flux.values[i - 4:i + 1])
-        priority = "HIGH" if major else priority
-        row = lambda name, msg: events.append(event_row(ts, name, f_class, ai, priority, msg))
-        if prev is None:
-            row("STREAM INIT", f"Ingesting GOES-R XRS 0.1–0.8 nm flux ({value:.2e} W/m²)")
-        else:
-            if f_class[0] != prev[0]:
-                row("REGIME SHIFT", f"Flux transitioned {prev[0]}-class -> {f_class} ({value:.2e} W/m²)")
-            if ai != prev[1]:
-                row("AI / QUEUE", f"Classifier {ai}; queue priority {priority}")
-        prev = (f_class[0], ai)
-    return events[-6:]
+def find_pass(start_s, step):
+    """First time, stepping from start_s for up to 48 h, that Adelaide can see the satellite."""
+    for k in range(2880):
+        if adelaide_look(start_s + k * step)[0] >= MIN_ELEV_DEG:
+            return start_s + k * step
+    return None
 
 
 @st.fragment
@@ -232,18 +189,13 @@ def flux_chart(df):
     ).properties(height=350, background="#111317", padding={"left": 6, "right": 10, "top": 8, "bottom": 6}
                  ).configure_view(stroke="#262a33", fill="#111317")
     st.altair_chart(chart, use_container_width=True, theme=None)
-    guide("chart")
 
 
 @st.fragment(run_every="60s")
 def mission_console():
-    now = pd.Timestamp.now(tz="UTC")
-    stamp = now.strftime("%Y-%m-%d %H:%M:%S UTC")
-    elev, slant = adelaide_look(now.timestamp())
+    t = time.time()
+    elev, slant = adelaide_look(t)
     in_aos = elev >= MIN_ELEV_DEG
-    sim_pass, ss.sim_pass_active = ss.sim_pass_active, False
-    link = in_aos or sim_pass
-
     try:
         data = fetch_goes()
     except Exception as err:  # keep the page up if NOAA is down
@@ -251,157 +203,376 @@ def mission_console():
         return
     if inject_flare:
         data = inject_ramp(data, preset)
-    window = data.tail(360)
 
-    # One frame per new sample (or injection change), not one per rerun
-    injection = preset if inject_flare else None
-    key = (str(window.time.iat[-1]), injection)
-    is_new = ss.last_key != key
-    ss.seq += is_new
-    mode = f"SIMULATED_{preset}_INJECTION" if inject_flare else "GOES-R_XRS_NOAA_NASA"
-    res = analyse(window, model, mode, ss.seq)
-    if is_new:
-        ss.last_key = key
-        ss.frames = ss.frames[-1439:] + [dict(seq=ss.seq, rx_utc=f"{now:%H:%M:%S}", f_class=res["f_class"],
-                                              priority=res["priority"], bytes=res["bytes"], alert=res["alert"], ack=False)]
+    flux, sampled = float(data.flux.iat[-1]), data.time.iat[-1]
+    major, ai_state, conf = predict(model, data.flux.values[-5:])
+    flare_class = classify_flux(flux)[0]
+    priority, reason = verdict(flux, major)
+    events = flare_events(data, model)
+    day = data[data.time > sampled - pd.Timedelta(hours=24)]
+    peak = day.loc[day.flux.idxmax()]
 
-    def log(name, message, ts=stamp):
-        ss.event_log.append(event_row(ts, name, res["f_class"], res["ai_state"], res["priority"], message))
+    # 1. The answer first
+    high = priority == "HIGH"
+    html(f'<div class="hero {"hi" if high else ""}"><div><div class="hero-sub">{"Simulated flare" if inject_flare else "Latest reading"}</div>'
+         f'<div class="hero-class">{flare_class}</div></div><div><div class="hero-flag">{"HIGH PRIORITY" if high else "ROUTINE"}</div>'
+         f'<div>{reason}</div><div class="hero-sub">Onboard AI: {ai_state}, {conf:.0f}% confidence. Measured {sampled:%d %b %H:%M} UTC</div></div></div>')
+    a, b, c = st.columns(3)
+    a.metric("X-ray flux now", f"{flux:.1e}", "W/m², 0.1–0.8 nm", delta_color="off")
+    b.metric("24 h peak", classify_flux(float(peak.flux))[0], f"{peak.time:%H:%M} UTC", delta_color="off")
+    c.metric("High-priority flares", int((events.Priority == "HIGH").sum()), "last 3 days", delta_color="off")
 
-    if "event_log" not in ss:
-        ss.event_log = seed_events(window, model)
-        ss.last_sample = res["sample_utc"]
-    elif ss.last_sample != res["sample_utc"] and not inject_flare:
-        log("FRAME INGEST", f"#{ss.seq:04d} {res['f_class']} ({res['flux']:.2e} W/m²)", res["sample_utc"])
-        ss.last_sample = res["sample_utc"]
+    # 2. The data
+    flux_chart(data)
 
-    if injection != ss.last_injection:
-        if inject_flare:
-            log(f"{preset} INJECTION", f"Flux {res['flux']:.2e} W/m² -> {res['ai_state']} ({res['conf']:.1f}%) -> {res['priority']}")
-        else:
-            log("RECOVERY", f"Baseline {res['f_class']} ({res['flux']:.2e} W/m²)")
-        ss.last_injection = injection
+    # 3. The processed downlink product
+    section("Flare data at the ground station, last 3 days")
+    received_until = max(find_pass(t, -60) or 0, ss.sim_pass_at)
+    status = events.time.map(lambda x: "In progress" if x > sampled - pd.Timedelta("10min")
+                             else "Received" if x.timestamp() <= received_until else "Awaiting pass")
+    table = pd.DataFrame({
+        "Peak (UTC)": events.time.map(lambda x: f"{x:%d %b %H:%M}"),
+        "Class": events.Class,
+        "Priority": events.Priority.map({"HIGH": "🔴 HIGH", "ROUTINE": "Routine"}),
+        "X-ray flux (W/m²)": events.Flux.map("{:.1e}".format),
+        "Onboard AI": events["Onboard AI"],
+        "Downlink": status,
+    }).iloc[::-1]
+    if st.toggle("High priority only", key="high_only"):
+        table = table[events.Priority.iloc[::-1] == "HIGH"]
+    if len(table):
+        st.dataframe(table, use_container_width=True, hide_index=True)
+    else:
+        st.caption("No matching flares in the last 3 days.")
 
-    pending = [f for f in ss.frames if not f["ack"]]
-    if link and pending:
-        el = f"{elev:.1f}°" + ("" if in_aos else " (SIM)")
-        for f in pending:
-            f["ack"] = True
-            ss.archive.append({"RX Timestamp (UTC)": stamp, "Frame": f"#{f['seq']:04d}", "Station": STATION, "Elev": el,
-                               "Class": f["f_class"], "Priority": f["priority"], "Bytes": f["bytes"], "Status": "ACK"})
-        log("ADELAIDE DOWNLINK", f"Downlinked {len(pending)} frame(s) ({sum(f['bytes'] for f in pending)} B) at EL {el}")
-        pending = []
-    ss.archive, ss.event_log = ss.archive[-10:], ss.event_log[-8:]
-
-    section("Adelaide Pass &amp; Downlink Queue")
-    queued = f"QUEUED ({len(pending)} PKT / {sum(f['bytes'] for f in pending)} B)"
-    strip([
-        ("Adelaide Pass (34.92°S, 138.61°E)", f"{'AOS' if in_aos else 'LOS'} // EL {elev:+.1f}° ({slant:,.0f} km)", "st-nom" if link else ""),
-        ("Store &amp; Forward Buffer", f"TX -> RSOC ADELAIDE (EL {elev:.1f}°)" if link else queued,
-         "st-nom" if link else "st-warn" if res["alert"] else ""),
-        ("GOES-R XRS Sample (NOAA/NASA)", res["sample_utc"], ""),
-    ])
-    guide("queue")
-
-    cards = [
-        ("Solar X-Ray Class", res["f_class"], f"{res['flux']:.2e} W/m²"),
-        ("Onboard Flare AI", res["ai_state"], f"{res['conf']:.1f}% | {res['ms']} ms"),
-        ("Downlink Priority", res["priority"], res["alert_level"]),
-        ("Payload Compression", f"{res['saved']:.1f}%", f"{res['bytes']} B / {res['raw_bytes']:,} B"),
-    ]
-    for column, card in zip(st.columns(4), cards):
-        column.metric(*card, delta_color="off")
-    guide("cards")
-
-    section("Bus Telemetry [Simulated]")
-    busy = inject_flare and res["alert"]
-    load = "st-warn" if busy else "st-nom"
-    strip([
-        ("Batt V", "7.94 V" if busy else "8.22 V", load),
-        ("Batt SoC", "89%" if busy else "94%", "st-nom"),
-        ("Solar", "11.4 W", ""),
-        ("OBC Temp", "31.2 °C" if busy else "24.6 °C", ""),
-        ("Payload Temp", "23.4 °C" if busy else "19.1 °C", ""),
-        ("CPU", "68% (AI+TX)" if busy else "14% (IDLE)", load),
-        ("Storage", "1.83 / 2.00 GB" if busy else "1.84 / 2.00 GB", ""),
-    ])
-    guide("bus")
-
-    chart_col, frame_col = st.columns([2, 1])
-    with chart_col:
-        flux_chart(data)
-    with frame_col:
-        section("Downlink Frame", "margin-top:4px;")
-        severity = "st-crit" if res["alert"] else "st-nom"
-        rows = "".join(f'<div class="pkt-row"><span class="pkt-k">{k}</span><span class="pkt-v {c}">{v}</span></div>' for k, v, c in [
-            ("Sample", res["sample_utc"], ""),
-            ("Flux", f"{res['f_class']} ({res['flux']:.2e})", severity),
-            ("Mean slope (W/m²/min)", f"{res['slope']:+.2e}", ""),
-            ("AI Verdict", f"{res['ai_state']} ({res['conf']:.1f}%)", ""),
-            ("Packet", f"{res['bytes']} B ({res['saved']:.1f}% saved)", ""),
+    # 4. Everything else, one click away
+    link_tab, health_tab, orbit_tab = st.tabs(["Ground station link", "Spacecraft health", "Orbit"])
+    with link_tab:
+        next_pass = find_pass(t, 60)
+        next_text = "In progress" if in_aos else f"{pd.to_datetime(next_pass, unit='s'):%d %b %H:%M}" if next_pass else "None in 48 h"
+        waiting = int((status == "Awaiting pass").sum())
+        strip([
+            ("Adelaide pass", f"{'AOS' if in_aos else 'LOS'} // EL {elev:+.1f}° ({slant:,.0f} km)", "st-nom" if in_aos else ""),
+            ("Next pass (UTC)", next_text, ""),
+            ("Flares awaiting downlink", waiting, "st-warn" if waiting else "st-nom"),
         ])
-        feed = "".join(
-            f'<div class="pkt-feed-line"><span>#{f["seq"]:04d} &bull; {f["rx_utc"]} [{"DOWNLINKED" if f["ack"] else "BUFFERED"}]</span>'
-            f'<span class="{"st-crit" if f["alert"] else "st-nom"}">{f["f_class"]} &bull; {f["bytes"]} B</span></div>'
-            for f in reversed(ss.frames[-6:]))
-        state = "TX -> ADL" if link else f"BUFFERED ({len(pending)})"
-        html(f'<div class="pkt-box"><div><div class="pkt-top-bar"><span style="color:#f0f3f8;font-weight:700">#{ss.seq:04d} ({state})</span>'
-             f'<span class="{severity}" style="font-weight:700">{res["priority"]}</span></div>{rows}</div><div class="pkt-feed">{feed}</div></div>')
-        guide("frame")
+        packet = dict(mission_id="SOLARIA-3U", sample_utc=f"{sampled:%Y-%m-%dT%H:%MZ}", flare_class=flare_class,
+                      flux_w_m2=f"{flux:.3e}", onboard_ai=ai_state, priority=priority)
+        raw = data.tail(360)[["time", "flux"]].to_json(orient="records", date_format="iso")
+        rows = "".join(f'<div class="pkt-row"><span class="pkt-k">{k}</span><span class="pkt-v">{v}</span></div>' for k, v in packet.items())
+        section(f"Latest downlink packet: {len(json.dumps(packet))} B (raw 6 h buffer: {len(raw):,} B)")
+        html(f'<div class="pkt-box" style="min-height:0"><div>{rows}</div></div>')
+    with health_tab:
+        busy = inject_flare and high
+        load = "st-warn" if busy else "st-nom"
+        st.caption("Simulated values, not live hardware.")
+        strip([
+            ("Batt V", "7.94 V" if busy else "8.22 V", load),
+            ("Batt SoC", "89%" if busy else "94%", "st-nom"),
+            ("Solar", "11.4 W", ""),
+            ("OBC Temp", "31.2 °C" if busy else "24.6 °C", ""),
+            ("Payload Temp", "23.4 °C" if busy else "19.1 °C", ""),
+            ("CPU", "68% (AI+TX)" if busy else "14% (IDLE)", load),
+            ("Storage", "1.83 / 2.00 GB" if busy else "1.84 / 2.00 GB", ""),
+        ])
+    with orbit_tab:
+        config = dict(re=R_EARTH_KM, a=SMA_KM, inc=INC_DEG, mu=MU, j2=J2, minEl=MIN_ELEV_DEG, gsLat=GS_LAT,
+                      gsLon=GS_LON, gsAlt=GS_ALT_KM, alert=high, forceDl=t - ss.sim_pass_at < 60)
+        components.html(asset("geo.html").replace("__CONFIG__", json.dumps(config)), height=640)
 
-    section("550 km Dawn-Dusk J2 SSO Ground Track &amp; 3D Globe")
-    config = dict(re=R_EARTH_KM, a=SMA_KM, inc=INC_DEG, mu=MU, j2=J2, minEl=MIN_ELEV_DEG, gsLat=GS_LAT,
-                  gsLon=GS_LON, gsAlt=GS_ALT_KM, alert=res["alert"], forceDl=sim_pass)
-    components.html(asset("geo.html").replace("__CONFIG__", json.dumps(config)), height=640)
-    guide("geo")
 
-    for title, table in (("Adelaide Downlink Archive", ss.archive), ("Event Log", ss.event_log)):
-        if table:
-            section(title)
-            st.dataframe(pd.DataFrame(table[::-1]), use_container_width=True, hide_index=True)
-    guide("log")
+# ---------- Page styling, clock and globe (CSS / HTML / JavaScript) ----------
+ASSETS = {
+"style.css": r"""
+:root { --mono: "JetBrains Mono", Consolas, monospace; }
+*, *::before, *::after { box-sizing: border-box; }
+.stApp { background: #0d0e11; color: #d8dce3; font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; font-size: 15px; }
+header[data-testid="stHeader"] { background: transparent; }
+.block-container { padding-top: 1.25rem; padding-bottom: 2.2rem; max-width: 1480px; }
+[data-stale="true"] { opacity: 1 !important; transition: none !important; }
+div[data-testid="stVerticalBlock"] > div { gap: .62rem; }
+.title { font: 700 1.34rem/1.25 var(--mono); color: #f0f3f8; letter-spacing: .03em; }
+.subtitle { font: .83rem var(--mono); color: #9ba3b2; margin-top: 5px; }
+
+/* Equal-height simulation cards */
+div[data-testid="stHorizontalBlock"]:has(.st-key-flare_sim_card) > div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"],
+div[data-testid="stHorizontalBlock"]:has(.st-key-flare_sim_card) > div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"] > div,
+div[data-testid="stHorizontalBlock"]:has(.st-key-flare_sim_card) > div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"] > div > div[data-testid="stVerticalBlockBorderWrapper"] { height: 100%; }
+.st-key-flare_sim_card > div[data-testid="stVerticalBlock"], .st-key-pass_sim_card > div[data-testid="stVerticalBlock"] { height: 100%; min-height: 120px; display: flex; flex-direction: column; justify-content: space-between; padding: 4px 2px; }
+
+/* Controls */
+div[data-testid="stToggle"], div[data-testid="stButton"] *, div[data-testid="stSegmentedControl"] label { user-select: none !important; }
+div[data-testid="stButton"] button { position: relative; z-index: 5; border: 1px solid #323743; background: #171b23; color: #f0f3f8; font: 600 .88rem var(--mono); height: 46px; }
+div[data-testid="stButton"] button:hover { border-color: #6b9ac4; background: #1f2530; }
+.st-key-toggle_sim_bar_btn button { height: 28px !important; min-height: 28px !important; padding: 0 8px !important; font-size: .78rem !important; background: #141820 !important; border-color: #2b3240 !important; color: #b5bece !important; }
+.st-key-toggle_sim_bar_btn button:hover { border-color: #6b9ac4 !important; color: #f0f3f8 !important; }
+div[data-testid="stSegmentedControl"] > div { background: #131519 !important; border: 1px solid #262a33 !important; border-radius: 3px !important; padding: 2px !important; }
+div[data-testid="stSegmentedControl"] label { color: #b5bece !important; font: .8rem var(--mono) !important; }
+div[data-testid="stSegmentedControl"] label[data-selected="true"] { background: #202836 !important; color: #f0f3f8 !important; }
+div[data-testid="stDataFrame"], div[data-testid="stDataFrame"] > div { background: #131519 !important; border-color: #262a33 !important; }
+div:is([data-testid="stSelectbox"], [data-testid="stSlider"], [data-testid="stToggle"]) label p { font: .8rem var(--mono) !important; color: #aab2c0 !important; }
+
+/* Metrics */
+div[data-testid="stMetric"] { background: #131519; border: 1px solid #262a33; border-radius: 3px; padding: 14px 16px; }
+div[data-testid="stMetricLabel"] p { color: #8c93a2 !important; font: .78rem var(--mono) !important; text-transform: uppercase; letter-spacing: .05em; }
+div[data-testid="stMetricValue"] { color: #f0f3f8 !important; font: 600 1.62rem var(--mono) !important; font-variant-numeric: tabular-nums; }
+div[data-testid="stMetricDelta"] svg { display: none; }
+div[data-testid="stMetricDelta"] div { color: #9ba3b2 !important; font: .8rem var(--mono) !important; }
+
+/* Headers and guide notes */
+.ops-section-hdr, .sim-hdr-row { font: 600 .8rem var(--mono); color: #9ba3b2; text-transform: uppercase; letter-spacing: .08em; border-bottom: 1px solid #242832; padding-bottom: 6px; margin: 14px 0 8px; }
+.ctrl-sub-hdr { font: .78rem var(--mono); color: #aab2c0; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
+.inline-guide { background: linear-gradient(90deg, rgba(107,154,196,.14), rgba(23,30,41,.92)); border: 1px dashed rgba(128,168,206,.35); border-left: 3px solid #6b9ac4; border-radius: 3px; padding: 11px 15px; margin: 6px 0 10px; font-size: .88rem; line-height: 1.58; color: #cbd3e0; }
+.guide-pill { display: inline-block; background: rgba(107,154,196,.22); color: #9bc5ea; border: 1px solid rgba(107,154,196,.45); font: 700 .68rem var(--mono); letter-spacing: .07em; text-transform: uppercase; padding: 1px 6px; border-radius: 2px; margin-right: 8px; }
+.inline-guide b { color: #f2f5fa; }
+.inline-guide code { font: .79rem var(--mono); color: #e6ecf5; background: #202836; border: 1px solid #323e52; padding: 1px 5px; border-radius: 2px; }
+
+/* Status strips */
+.strip-3, .strip-7 { display: grid; border: 1px solid #262a33; background: #131519; border-radius: 3px; margin-bottom: 8px; }
+.strip-3 { grid-template-columns: repeat(3, 1fr); }
+.strip-7 { grid-template-columns: repeat(7, 1fr); }
+.cell { padding: 11px 14px; border-right: 1px solid #232730; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.cell:last-child { border-right: none; }
+.cell-k { color: #969dab; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; }
+.cell-v { color: #eef2f7; font-size: .94rem; font-weight: 600; margin-top: 4px; }
+.st-nom { color: #7fb08a; } .st-warn { color: #d4a054; } .st-crit { color: #d96b6b; }
+
+/* Downlink frame */
+.pkt-box { min-height: 370px; background: #131519; border: 1px solid #262a33; border-radius: 3px; padding: 13px 16px; display: flex; flex-direction: column; justify-content: space-between; }
+.pkt-top-bar, .pkt-row, .pkt-feed-line { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.pkt-top-bar { border-bottom: 1px solid #232730; padding-bottom: 8px; margin-bottom: 8px; font: .8rem var(--mono); }
+.pkt-row { padding: 6px 0; border-bottom: 1px solid #1c2028; font-size: .85rem; }
+.pkt-row:last-child { border-bottom: none; }
+.pkt-k { color: #9ba3b2; }
+.pkt-v { font-family: var(--mono); color: #eef2f7; font-weight: 500; text-align: right; }
+.pkt-v.st-nom { color: #7fb08a; } .pkt-v.st-crit { color: #d96b6b; }
+.pkt-feed { margin-top: 10px; padding-top: 8px; border-top: 1px solid #232730; max-height: 96px; overflow-y: auto; font: .75rem var(--mono); color: #9ba3b2; }
+.pkt-feed-line { padding: 2px 0; }
+
+@media (max-width: 768px) {
+  .block-container { padding: .9rem .75rem 2.2rem; }
+  div[data-testid="stMetric"] { padding: 11px 12px; }
+  div[data-testid="stMetricValue"] { font-size: 1.32rem !important; }
+  .strip-3 { grid-template-columns: 1fr; }
+  .strip-3 .cell { border-right: none; border-bottom: 1px solid #232730; }
+  .strip-3 .cell:last-child { border-bottom: none; }
+  .strip-7 { grid-template-columns: repeat(2, 1fr); }
+  .strip-7 .cell { border-bottom: 1px solid #232730; }
+  .strip-7 .cell:nth-child(even) { border-right: none; }
+  .strip-7 .cell:last-child { grid-column: 1 / -1; border-bottom: none; }
+  .pkt-box { min-height: 0; }
+}
+
+/* Headline status */
+.hero { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 30px; background: #131519; border: 1px solid #262a33; border-left: 8px solid #7fb08a; border-radius: 3px; padding: 18px 22px; }
+.hero.hi { background: #1d1416; border-left-color: #d96b6b; }
+.hero-class { font: 700 3.4rem/1.1 var(--mono); color: #f0f3f8; }
+.hero-flag { font: 700 1.5rem var(--mono); color: #7fb08a; }
+.hi .hero-flag { color: #d96b6b; }
+.hero-sub { color: #9ba3b2; font-size: .82rem; }
+button[data-baseweb="tab"] p, div[data-testid="stExpander"] summary p, div[data-testid="stExpander"] [data-testid="stMarkdownContainer"] p, div[data-testid="stCaptionContainer"] p { color: #cbd3e0 !important; }
+""",
+"clock.html": r"""
+<style>
+  #box { box-sizing:border-box; width:100%; background:#131519; border:1px solid #262a33; border-radius:3px; padding:12px 18px; font-family:'JetBrains Mono',Consolas,monospace; display:flex; justify-content:space-between; align-items:center; color:#d8dce3; font-variant-numeric:tabular-nums; user-select:none; }
+  .k { color:#969dab; font-size:11px; letter-spacing:.06em; }
+</style>
+<div id="box">
+  <div><div class="k">UTC / ADELAIDE</div>
+    <div id="utc" style="font-weight:700;color:#f0f3f8;font-size:15px;margin-top:3px"></div>
+    <div id="adl" style="font-weight:600;color:#9bb0c1;font-size:13px;margin-top:3px"></div></div>
+  <div style="text-align:right"><div class="k">POLL</div>
+    <div id="cd" style="font-weight:700;color:#7fb08a;font-size:17px;margin-top:4px"></div></div>
+</div>
+<script>
+  const fmt = new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Adelaide', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZoneName: 'short' });
+  let sec = 60;
+  function tick() {
+    const now = new Date(), p = Object.fromEntries(fmt.formatToParts(now).map(x => [x.type, x.value]));
+    utc.textContent = now.toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
+    adl.textContent = `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second} ${p.timeZoneName}`;
+    cd.textContent = sec + 's';
+    sec = sec > 1 ? sec - 1 : 60;
+  }
+  tick();
+  setInterval(tick, 1000);
+</script>
+""",
+"geo.html": r"""
+<style>
+  #bar { box-sizing:border-box; width:100%; background:#0d1218; border:1px solid #262a33; border-radius:3px; padding:10px 12px; font-family:'JetBrains Mono',Consolas,monospace; color:#cfd4dc; }
+  #hdr { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; font-size:11.5px; padding-bottom:8px; margin-bottom:10px; border-bottom:1px solid #1e242e; font-variant-numeric:tabular-nums; }
+  #split { display:flex; gap:14px; align-items:center; }
+  canvas { display:block; border:1px solid #1d242e; }
+</style>
+<div id="bar">
+  <div id="hdr"><span id="sub">SOLARIA-3U</span><span id="pass">RSOC ADL</span></div>
+  <div id="split"><canvas id="map"></canvas><canvas id="globe"></canvas></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+<script>
+const C = __CONFIG__;
+const RAD = Math.PI / 180, inc = C.inc * RAD;
+const uDot = Math.sqrt(C.mu / C.a ** 3) * (1 + 1.5 * C.j2 * (C.re / C.a) ** 2 * (3 - 4 * Math.sin(inc) ** 2));
+const period = 2 * Math.PI / uDot;
+const zenith = [Math.cos(C.gsLat * RAD) * Math.cos(C.gsLon * RAD), Math.cos(C.gsLat * RAD) * Math.sin(C.gsLon * RAD), Math.sin(C.gsLat * RAD)];
+const BEHIND = 'rgba(120,205,235,0.76)', AHEAD = C.alert ? 'rgba(255,95,95,0.9)' : 'rgba(255,214,82,0.9)';
+const map = document.getElementById('map'), globe = document.getElementById('globe');
+const m = map.getContext('2d'), g = globe.getContext('2d');
+let W, H, GW, GH, rings = [];
+
+// Mirrors adelaide_look() in the Python file
+function sat(epoch) {
+  const t = epoch - 946728000, d = t / 86400, u = uDot * t;
+  const node = (280.460 + 0.9856474 * d + 90 - (280.46061837 + 360.98564736629 * d)) * RAD;
+  const x = C.a * (Math.cos(node) * Math.cos(u) - Math.sin(node) * Math.sin(u) * Math.cos(inc));
+  const y = C.a * (Math.sin(node) * Math.cos(u) + Math.cos(node) * Math.sin(u) * Math.cos(inc));
+  const z = C.a * Math.sin(u) * Math.sin(inc);
+  const rel = [x, y, z].map((v, i) => v - (C.re + C.gsAlt) * zenith[i]);
+  const slant = Math.hypot(...rel);
+  const el = Math.asin(rel.reduce((s, v, i) => s + v * zenith[i], 0) / slant) / RAD;
+  return { lat: Math.atan2(z, Math.hypot(x, y)) / RAD, lon: Math.atan2(y, x) / RAD, el, slant };
+}
+const X = lon => (lon + 180) / 360 * W, Y = lat => (90 - lat) / 180 * H;
+
+function path(ctx, pts, maxJump) {          // null points and long jumps break the line
+  ctx.beginPath();
+  let prev = null;
+  for (const p of pts) {
+    if (p) (!prev || Math.hypot(p[0] - prev[0], p[1] - prev[1]) > maxJump) ? ctx.moveTo(...p) : ctx.lineTo(...p);
+    prev = p;
+  }
+}
+function stroke(ctx, colour, width) { ctx.strokeStyle = colour; ctx.lineWidth = width; ctx.stroke(); }
+function circle(ctx, x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); }
+function station(ctx, x, y, r) {
+  path(ctx, [[x, y - r], [x + r, y], [x, y + r], [x - r, y]], 99);
+  ctx.fillStyle = '#eceff4'; ctx.fill();
+}
+function marker(ctx, x, y) {
+  circle(ctx, x, y, 8.9); stroke(ctx, 'rgba(12,17,24,0.85)', 2.2);
+  circle(ctx, x, y, 6.5); ctx.fillStyle = '#ff4d4d'; ctx.fill(); stroke(ctx, '#fff', 1.7);
+}
+function track(now, from, to, point) {
+  const pts = [];
+  for (let dt = from; dt <= to; dt += 30) pts.push(point(sat(now + dt)));
+  return pts;
+}
+function footprint() {
+  const e = C.minEl * RAD, psi = Math.acos(C.re / C.a * Math.cos(e)) - e, la = C.gsLat * RAD, pts = [];
+  for (let b = 0; b <= 360; b += 4) {
+    const lat = Math.asin(Math.sin(la) * Math.cos(psi) + Math.cos(la) * Math.sin(psi) * Math.cos(b * RAD));
+    const dLon = Math.atan2(Math.sin(b * RAD) * Math.sin(psi) * Math.cos(la), Math.cos(psi) - Math.sin(la) * Math.sin(lat));
+    pts.push([X((C.gsLon + dLon / RAD + 540) % 360 - 180), Y(lat / RAD)]);
+  }
+  path(m, pts, W * 0.45);
+  m.setLineDash([3, 3]); stroke(m, 'rgba(190,208,224,0.62)', 1.2); m.setLineDash([]);
+}
+
+function draw() {
+  const now = Date.now() / 1000, cur = sat(now);
+  // 2D map
+  m.fillStyle = '#0d1520'; m.fillRect(0, 0, W, H);
+  for (const ring of rings) {
+    path(m, ring.map(([lon, lat]) => [X(lon), Y(lat)]), W * 0.5);
+    m.fillStyle = 'rgba(72,98,86,0.48)'; m.fill(); stroke(m, 'rgba(205,224,214,0.82)', 1.15);
+  }
+  for (const [from, to, colour] of [[-period, 0, BEHIND], [0, period, AHEAD]]) {
+    path(m, track(now, from, to, p => [X(p.lon), Y(p.lat)]), W * 0.45); stroke(m, colour, 1.55);
+  }
+  footprint();
+  station(m, X(C.gsLon), Y(C.gsLat), 5.5);
+  marker(m, X(cur.lon), Y(cur.lat));
+
+  // Globe, centred on the satellite
+  const cx = GW / 2, cy = GH / 2, r = Math.max(48, Math.min(GW, GH) * 0.42);
+  const project = (lat, lon, radius) => {
+    const a = lat * RAD, b = cur.lat * RAD, d = (lon - cur.lon) * RAD;
+    if (Math.sin(b) * Math.sin(a) + Math.cos(b) * Math.cos(a) * Math.cos(d) <= -0.02) return null;
+    return [cx + radius * Math.cos(a) * Math.sin(d), cy - radius * (Math.cos(b) * Math.sin(a) - Math.sin(b) * Math.cos(a) * Math.cos(d))];
+  };
+  g.fillStyle = '#0c1118'; g.fillRect(0, 0, GW, GH);
+  const grad = g.createRadialGradient(cx - r * 0.32, cy - r * 0.32, r * 0.08, cx, cy, r);
+  grad.addColorStop(0, '#1b2b3d'); grad.addColorStop(0.75, '#0f1926'); grad.addColorStop(1, '#080d14');
+  circle(g, cx, cy, r); g.fillStyle = grad; g.fill(); stroke(g, 'rgba(145,175,200,0.42)', 1.2);
+  g.save(); circle(g, cx, cy, r); g.clip();
+  for (const ring of rings) {
+    path(g, ring.map(([lon, lat]) => project(lat, lon, r)), r * 0.28); stroke(g, 'rgba(205,224,214,0.8)', 1.1);
+  }
+  g.restore();
+  for (const [from, to, colour] of [[-1500, 0, BEHIND], [0, 1500, AHEAD]]) {
+    path(g, track(now, from, to, p => project(p.lat, p.lon, r * 1.05)), r * 0.45); stroke(g, colour, 1.6);
+  }
+  const gs = project(C.gsLat, C.gsLon, r);
+  if (gs) station(g, ...gs, 4.5);
+  marker(g, cx, cy);
+
+  const aos = cur.el >= C.minEl, signed = v => (v >= 0 ? '+' : '') + v.toFixed(1) + '°';
+  document.getElementById('sub').textContent = `SOLARIA-3U // ${signed(cur.lat)}, ${signed(cur.lon)} // 550 km Dawn-Dusk J2 SSO`;
+  const pass = document.getElementById('pass');
+  pass.textContent = `RSOC ADL // ${aos ? 'AOS' : C.forceDl ? 'SIM RX' : 'LOS'} | EL ${signed(cur.el)} (${cur.slant.toFixed(0)} km)`;
+  pass.style.color = aos || C.forceDl ? '#7fb08a' : '#cfd4dc';
+}
+
+function size(canvas, ctx, w, h) {
+  const dpr = window.devicePixelRatio || 1;
+  canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+function resize() {
+  const avail = Math.max(260, document.getElementById('bar').clientWidth - 28);
+  const stacked = avail < 820;
+  document.getElementById('split').style.flexDirection = stacked ? 'column' : 'row';
+  W = stacked ? Math.min(480, avail) : Math.min(820, Math.floor(avail * 0.64));
+  H = Math.round(W / 2);
+  GW = stacked ? avail : Math.max(260, avail - W - 16);
+  GH = stacked ? Math.min(300, Math.max(250, Math.round(avail * 0.85))) : H;
+  size(map, m, W, H); size(globe, g, GW, GH);
+  draw();
+}
+
+const KEY = 'solaria_world_rings_v1';
+try { rings = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+if (!rings.length) {
+  fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json').then(r => r.json()).then(topo => {
+    rings = topojson.feature(topo, topo.objects.countries).features.filter(f => f.geometry)
+      .flatMap(f => f.geometry.type === 'Polygon' ? f.geometry.coordinates : f.geometry.coordinates.flat());
+    try { localStorage.setItem(KEY, JSON.stringify(rings)); } catch (e) {}
+    draw();
+  }).catch(() => {});
+}
+resize();
+new ResizeObserver(resize).observe(document.getElementById('bar'));  // also redraws when the tab opens
+setInterval(draw, 1000);
+</script>
+""",
+}
 
 
 # ---------- Page ----------
-st.set_page_config(page_title="SOLARIA-3U // RSOC Ground Control Telemetry", layout="wide")
+st.set_page_config(page_title="SOLARIA-3U // Mission Control", layout="wide")
 html(f"<style>{asset('style.css')}</style>")
 ss = st.session_state
-for name, default in dict(show_guide=False, show_sim_bar=True, sim_pass_active=False, seq=0,
-                          frames=[], archive=[], last_key=None, last_injection=None).items():
-    ss.setdefault(name, default)
+ss.setdefault("sim_pass_at", 0.0)
 model = load_model()
 
-title_col, guide_col, clock_col = st.columns([3.1, 0.9, 1.65], vertical_alignment="center")
+title_col, clock_col = st.columns([3.1, 1.65], vertical_alignment="center")
 with title_col:
-    html('<div class="title">SOLARIA-3U // RSOC GROUND CONTROL</div><div class="subtitle">550 km Dawn-Dusk '
-         'Sun-Synchronous Orbit &bull; NOAA/NASA GOES-R XRS Reference &amp; Adelaide Downlink</div>')
-with guide_col:
-    st.button("Hide Guide" if ss.show_guide else "Operator Guide", use_container_width=True,
-              key="toggle_guide_btn", on_click=flip, args=("show_guide",))
+    html('<div class="title">SOLARIA-3U // MISSION CONTROL</div><div class="subtitle">Solar flare watch from a dawn-dusk orbit</div>')
 with clock_col:
     components.html(asset("clock.html"), height=94)
-guide("header")
 
-arrow_col, bar_col = st.columns([0.06, 0.94], vertical_alignment="center")
-with arrow_col:
-    st.button("▾" if ss.show_sim_bar else "▸", help="Collapse or expand the simulation bar",
-              use_container_width=True, key="toggle_sim_bar_btn", on_click=flip, args=("show_sim_bar",))
-with bar_col:
-    collapsed = "" if ss.show_sim_bar else " &nbsp;<span style='color:#7d8594;font-weight:400'>[COLLAPSED]</span>"
-    html(f'<div class="sim-hdr-row"><span class="sim-hdr-title">Operator Simulation &amp; Fault Injection{collapsed}</span></div>')
-
-inject_flare, preset = False, ss.get("sim_flare_preset", "X4.2")
-if ss.show_sim_bar:
-    flare_col, pass_col = st.columns([3.5, 1.5], vertical_alignment="top")
-    with flare_col, st.container(border=True, key="flare_sim_card"):
-        html('<div class="ctrl-sub-hdr">Solar Flare Injection</div>')
-        toggle_col, preset_col = st.columns([1.1, 2.9], vertical_alignment="center")
-        inject_flare = toggle_col.toggle("Inject Flare", key="inject_flare_toggle")
-        preset = preset_col.selectbox("Flare Preset", PRESETS, index=5, key="sim_flare_preset")
-    with pass_col, st.container(border=True, key="pass_sim_card"):
-        html('<div class="ctrl-sub-hdr">Adelaide Ground Pass</div>')
-        if st.button("Simulate Adelaide Pass", use_container_width=True, key="sim_adl_pass_btn"):
-            ss.sim_pass_active = True
-    guide("sim")
+with st.expander("Demo controls: inject a flare or simulate a pass"):
+    a, b, c = st.columns([1, 2, 2], vertical_alignment="bottom")
+    inject_flare = a.toggle("Inject Flare", key="inject_flare_toggle")
+    preset = b.selectbox("Flare Preset", PRESETS, index=5, key="sim_flare_preset")
+    c.button("Simulate Adelaide Pass", use_container_width=True, on_click=lambda: ss.update(sim_pass_at=time.time()))
 
 mission_console()
+
+with st.expander("About this mission"):
+    st.markdown("SOLARIA-3U is a concept 3U CubeSat in a 550 km dawn-dusk Sun-synchronous orbit. An onboard Random Forest "
+                "reads 5 X-ray flux samples and flags major (M/X) flares. Results are downlinked on passes over Adelaide "
+                "(7° elevation mask). Flux is real NOAA GOES-R data standing in for the onboard sensor. The orbit, "
+                "downlink and spacecraft health are simulated.")
