@@ -32,7 +32,7 @@ BANDS = [  # letter, floor (W/m²), alert level, priority
 FLOOR = {letter: floor for letter, floor, *_ in BANDS}
 WINDOWS = {"6 Hour": (6, 1), "3 Day": (72, 3), "6 Day": (144, 6)}  # hours, bin minutes
 
-INFO = {  # text behind each "i" button
+INFO = {  # text behind each info icon
     "clock": "**Clock**\n\n**UTC** is the standard world time that mission control uses. Under it is **Adelaide** local time, where our ground station is.\n\n**POLL** counts down to the next data update, about once a minute.",
     "demo": "**Demo controls**\n\nFor trying things out.\n\n**Inject Flare** adds a pretend solar flare so you can see how the dashboard reacts. It is not real data. **Flare Preset** sets how big it is. Switch it off to go back to real readings.\n\n**Simulate Adelaide Pass** pretends the satellite is overhead now, so it sends down its stored results.",
     "hero": "**What is the Sun doing right now?**\n\nThe big code is the flare strength. The letters go **B, C, M, X** from weakest to strongest, and each letter is 10 times stronger than the one before. The number fine-tunes it, so B6 is three times B2.\n\n**ROUTINE** means nothing serious. **HIGH PRIORITY** means a strong flare (M or X), or the onboard AI expects one.\n\n**Confidence** is the AI's own score of how sure it is. It is not a guarantee.",
@@ -50,10 +50,10 @@ INFO = {  # text behind each "i" button
 
 @contextmanager
 def card(key):
-    """Wraps an element and pins an "i" help button to its top-right corner."""
+    """Wraps an element and pins a small info icon to its top-right corner."""
     with st.container(key=f"card_{key}"):
         with st.container(key=f"tip_{key}"):
-            with st.popover("**i**"):
+            with st.popover("More info"):
                 st.markdown(INFO[key])
         yield
 
@@ -410,18 +410,21 @@ div[data-testid="stMetricDelta"] div { color: #9ba3b2 !important; font: .8rem va
 .hero-sub { color: #9ba3b2; font-size: .82rem; }
 button[data-baseweb="tab"] p, div[data-testid="stExpander"] summary p, div[data-testid="stExpander"] [data-testid="stMarkdownContainer"] p, div[data-testid="stCaptionContainer"] p { color: #cbd3e0 !important; }
 
-/* Info buttons */
+/* Info icons */
 [class*="st-key-card_"] { position: relative; }
-[class*="st-key-card_"] > [class*="st-key-tip_"], [class*="st-key-card_"] > div:has([class*="st-key-tip_"]) { position: absolute !important; top: 6px; right: 6px; z-index: 30; }
-[class*="st-key-card_"] > div:has([class*="st-key-tip_"]), [class*="st-key-tip_"], [class*="st-key-tip_"] div:has(button) { width: 30px !important; min-width: 0 !important; }
-[class*="st-key-tip_"] button { width: 28px !important; height: 28px !important; min-height: 28px !important; padding: 0 !important; border-radius: 50% !important; background: #171b23 !important; border: 1px solid #4a5468 !important; color: #9bc5ea !important; }
-[class*="st-key-tip_"] button svg, [class*="st-key-tip_"] button [data-testid="stIconMaterial"] { display: none !important; }
-[data-testid="stPopoverBody"] { background: #171b23 !important; border: 1px solid #4a5468; max-width: 360px; }
-[data-testid="stPopoverBody"] :is(p, li, strong, em) { color: #e2e6ee !important; font-size: .9rem; }
+[class*="st-key-card_"] > [class*="st-key-tip_"], [class*="st-key-card_"] > div:has([class*="st-key-tip_"]) { position: absolute !important; top: 8px; right: 8px; z-index: 30; }
+[class*="st-key-card_"] > div:has([class*="st-key-tip_"]), [class*="st-key-tip_"], [class*="st-key-tip_"] div:has(button) { width: 18px !important; min-width: 0 !important; height: 18px; }
+[class*="st-key-tip_"] button { position: relative; display: block !important; width: 18px !important; min-width: 0 !important; height: 18px !important; min-height: 0 !important; padding: 0 !important; border: none !important; border-radius: 50% !important; box-shadow: none !important; background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%3E%3Ccircle%20cx%3D%2712%27%20cy%3D%2712%27%20r%3D%2711%27%20stroke%3D%27%239bc5ea%27%20stroke-width%3D%271.5%27/%3E%3Cpath%20fill%3D%27%239bc5ea%27%20d%3D%27M12%2020.5S6%2013.8%206%2010a6%206%200%201%201%2012%200c0%203.8-6%2010.5-6%2010.5z%27/%3E%3Ccircle%20cx%3D%2712%27%20cy%3D%2710%27%20r%3D%274.3%27%20fill%3D%27%23131519%27/%3E%3Cpath%20stroke%3D%27%239bc5ea%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20d%3D%27M12%209.8v2.5M12%207.7v.01%27/%3E%3C/svg%3E") center / 18px no-repeat !important; opacity: .65; transition: opacity .2s ease, transform .2s ease; }
+[class*="st-key-tip_"] button:hover, [class*="st-key-tip_"] button[aria-expanded="true"] { opacity: 1; transform: scale(1.15); }
+[class*="st-key-tip_"] button:focus-visible { outline: 1px solid #9bc5ea; outline-offset: 2px; }
+[class*="st-key-tip_"] button::before { content: ""; position: absolute; inset: -8px; }
+[class*="st-key-tip_"] button > * { position: absolute; width: 0; height: 0; overflow: hidden; opacity: 0; }
+[data-testid="stPopoverBody"] { background: #171b23 !important; border: 1px solid #2f3746 !important; border-radius: 12px !important; box-shadow: 0 10px 30px rgba(0,0,0,.45) !important; max-width: 340px; }
+[data-testid="stPopoverBody"] :is(p, li, strong, em) { color: #e2e6ee !important; font-size: .88rem; line-height: 1.55; }
 """,
 "clock.html": r"""
 <style>
-  #box { box-sizing:border-box; width:100%; background:#131519; border:1px solid #262a33; border-radius:3px; padding:12px 48px 12px 18px; font-family:'JetBrains Mono',Consolas,monospace; display:flex; justify-content:space-between; align-items:center; color:#d8dce3; font-variant-numeric:tabular-nums; user-select:none; }
+  #box { box-sizing:border-box; width:100%; background:#131519; border:1px solid #262a33; border-radius:3px; padding:12px 36px 12px 18px; font-family:'JetBrains Mono',Consolas,monospace; display:flex; justify-content:space-between; align-items:center; color:#d8dce3; font-variant-numeric:tabular-nums; user-select:none; }
   .k { color:#969dab; font-size:11px; letter-spacing:.06em; }
 </style>
 <div id="box">
