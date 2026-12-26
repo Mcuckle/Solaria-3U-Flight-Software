@@ -319,6 +319,54 @@ def mission_console():
             components.html(asset("geo.html").replace("__CONFIG__", json.dumps(config)), height=640)
 
 
+def tiles(items):
+    return '<div class="w-grid">' + "".join(f'<div class="w-card"><b>{a}</b><span>{b}</span></div>' for a, b in items) + "</div>"
+
+
+WELCOME_STEPS = [  # (heading, content) for each page of the welcome tour
+    ("Watching the Sun for flares",
+     '<p class="w-text">Solar flares are bursts of energy from the Sun. Strong ones can disrupt radio, GPS and satellites.</p>'
+     '<p class="w-text"><b>SOLARIA-3U</b> is a concept for a satellite about the size of a loaf of bread. It watches for flares, '
+     'works out which ones matter and sends the results to the ground.</p>'
+     '<p class="w-text"><b>The aim:</b> let mission control see at a glance whether anything needs attention.</p>'),
+    ("How it works", tiles([
+        ("1. Capture", "X-ray energy from the Sun is measured."),
+        ("2. Classify", "The flux level and an onboard AI rate it <i>High priority</i> or <i>Routine</i>."),
+        ("3. Downlink", "Results wait on board until the satellite passes over Adelaide."),
+        ("4. Read", "The ground station shows them, processed and ready to understand."),
+    ]) + '<p class="w-note">X-ray readings are real NOAA GOES data. The satellite, orbit, downlink and health values are simulated.</p>'),
+    ("Reading the dashboard", tiles([
+        ("Headline", "What the Sun is doing now, and whether it matters."),
+        ("Graph", "X-ray strength over time. Spikes are usually flares."),
+        ("Flare list", "Flares of C class or stronger from the last 3 days."),
+        ("Tabs", "Orbit map, ground station link and satellite health."),
+        ("Info icons", "Click any of them for a plain-English explanation."),
+        ("Demo controls", "Add a pretend flare and watch the alert."),
+    ])),
+]
+
+
+def open_dashboard():
+    ss.update(entered=True, step=0)
+
+
+def welcome():
+    step, last = ss.step, len(WELCOME_STEPS) - 1
+    _, skip_col = st.columns([4, 1])
+    skip_col.button("Skip to dashboard", key="skip", use_container_width=True, on_click=open_dashboard)
+    heading, content = WELCOME_STEPS[step]
+    dots = "".join("<b>●</b>" if i == step else "●" for i in range(last + 1))
+    html(f'<div class="welcome"><div class="w-eyebrow">Welcome to SOLARIA-3U mission control</div>'
+         f'<div class="w-title">{heading}</div>{content}<div class="w-dots">{dots}</div></div>')
+    _, back_col, next_col, _ = st.columns([2, 1, 1, 2])
+    if step:
+        back_col.button("Back", key="back", use_container_width=True, on_click=lambda: ss.update(step=step - 1))
+    if step < last:
+        next_col.button("Next", key="next", use_container_width=True, on_click=lambda: ss.update(step=step + 1))
+    else:
+        next_col.button("Start", key="start", use_container_width=True, on_click=open_dashboard)
+
+
 # ---------- Page styling, clock and globe (CSS / HTML / JavaScript) ----------
 ASSETS = {
 "style.css": r"""
@@ -421,6 +469,21 @@ button[data-baseweb="tab"] p, div[data-testid="stExpander"] summary p, div[data-
 [class*="st-key-tip_"] button > * { position: absolute; width: 0; height: 0; overflow: hidden; opacity: 0; }
 [data-testid="stPopoverBody"] { background: #171b23 !important; border: 1px solid #2f3746 !important; border-radius: 12px !important; box-shadow: 0 10px 30px rgba(0,0,0,.45) !important; max-width: 340px; }
 [data-testid="stPopoverBody"] :is(p, li, strong, em) { color: #e2e6ee !important; font-size: .88rem; line-height: 1.55; }
+
+/* Welcome tour */
+.welcome { max-width: 860px; margin: 3vh auto 0; text-align: center; }
+.w-eyebrow { font: 600 .78rem var(--mono); letter-spacing: .14em; text-transform: uppercase; color: #9bc5ea; }
+.w-title { font: 700 2rem/1.25 var(--mono); color: #f0f3f8; margin: 10px 0 18px; }
+.w-text { font-size: 1.05rem; line-height: 1.65; color: #cbd3e0; max-width: 640px; margin: 0 auto 12px; }
+.w-text b { color: #f2f5fa; }
+.w-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; text-align: left; margin-bottom: 14px; }
+.w-card { background: #131519; border: 1px solid #262a33; border-radius: 12px; padding: 16px; }
+.w-card b { display: block; font: 600 .98rem var(--mono); color: #f0f3f8; margin-bottom: 6px; }
+.w-card span { font-size: .9rem; line-height: 1.55; color: #aab2c0; }
+.w-note { font-size: .85rem; color: #8c93a2; }
+.w-dots { margin-top: 14px; letter-spacing: 8px; color: #3a4252; }
+.w-dots b { color: #9bc5ea; }
+.st-key-show_welcome button { height: 30px !important; min-height: 30px !important; font-size: .75rem !important; }
 """,
 "clock.html": r"""
 <style>
@@ -605,11 +668,17 @@ st.set_page_config(page_title="SOLARIA-3U // Mission Control", layout="wide")
 html(f"<style>{asset('style.css')}</style>")
 ss = st.session_state
 ss.setdefault("sim_pass_at", 0.0)
+ss.setdefault("entered", False)
+ss.setdefault("step", 0)
+if not ss.entered:
+    welcome()
+    st.stop()
 model = load_model()
 
 title_col, clock_col = st.columns([3.1, 1.65], vertical_alignment="center")
 with title_col:
     html('<div class="title">SOLARIA-3U // MISSION CONTROL</div><div class="subtitle">Solar flare watch from a dawn-dusk orbit</div>')
+    st.button("Welcome guide", key="show_welcome", on_click=lambda: ss.update(entered=False))
 with clock_col, card("clock"):
     components.html(asset("clock.html"), height=94)
 
