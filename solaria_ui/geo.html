@@ -1,0 +1,147 @@
+<style>
+  #bar { box-sizing:border-box; width:100%; background:#0d1218; border:1px solid #262a33; border-radius:3px; padding:10px 12px; font-family:'JetBrains Mono',Consolas,monospace; color:#cfd4dc; }
+  #hdr { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; font-size:11.5px; padding-bottom:8px; margin-bottom:10px; border-bottom:1px solid #1e242e; font-variant-numeric:tabular-nums; }
+  #split { display:flex; gap:14px; align-items:center; }
+  canvas { display:block; border:1px solid #1d242e; }
+</style>
+<div id="bar">
+  <div id="hdr"><span id="sub">SOLARIA-3U</span><span id="pass">RSOC ADL</span></div>
+  <div id="split"><canvas id="map"></canvas><canvas id="globe"></canvas></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+<script>
+const C = __CONFIG__;
+const RAD = Math.PI / 180, inc = C.inc * RAD;
+const uDot = Math.sqrt(C.mu / C.a ** 3) * (1 + 1.5 * C.j2 * (C.re / C.a) ** 2 * (3 - 4 * Math.sin(inc) ** 2));
+const period = 2 * Math.PI / uDot;
+const zenith = [Math.cos(C.gsLat * RAD) * Math.cos(C.gsLon * RAD), Math.cos(C.gsLat * RAD) * Math.sin(C.gsLon * RAD), Math.sin(C.gsLat * RAD)];
+const BEHIND = 'rgba(120,205,235,0.76)', AHEAD = C.alert ? 'rgba(255,95,95,0.9)' : 'rgba(255,214,82,0.9)';
+const map = document.getElementById('map'), globe = document.getElementById('globe');
+const m = map.getContext('2d'), g = globe.getContext('2d');
+let W, H, GW, GH, rings = [];
+
+// Mirrors adelaide_look() in the Python file
+function sat(epoch) {
+  const t = epoch - 946728000, d = t / 86400, u = uDot * t;
+  const node = (280.460 + 0.9856474 * d + 90 - (280.46061837 + 360.98564736629 * d)) * RAD;
+  const x = C.a * (Math.cos(node) * Math.cos(u) - Math.sin(node) * Math.sin(u) * Math.cos(inc));
+  const y = C.a * (Math.sin(node) * Math.cos(u) + Math.cos(node) * Math.sin(u) * Math.cos(inc));
+  const z = C.a * Math.sin(u) * Math.sin(inc);
+  const rel = [x, y, z].map((v, i) => v - (C.re + C.gsAlt) * zenith[i]);
+  const slant = Math.hypot(...rel);
+  const el = Math.asin(rel.reduce((s, v, i) => s + v * zenith[i], 0) / slant) / RAD;
+  return { lat: Math.atan2(z, Math.hypot(x, y)) / RAD, lon: Math.atan2(y, x) / RAD, el, slant };
+}
+const X = lon => (lon + 180) / 360 * W, Y = lat => (90 - lat) / 180 * H;
+
+function path(ctx, pts, maxJump) {          // null points and long jumps break the line
+  ctx.beginPath();
+  let prev = null;
+  for (const p of pts) {
+    if (p) (!prev || Math.hypot(p[0] - prev[0], p[1] - prev[1]) > maxJump) ? ctx.moveTo(...p) : ctx.lineTo(...p);
+    prev = p;
+  }
+}
+function stroke(ctx, colour, width) { ctx.strokeStyle = colour; ctx.lineWidth = width; ctx.stroke(); }
+function circle(ctx, x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); }
+function station(ctx, x, y, r) {
+  path(ctx, [[x, y - r], [x + r, y], [x, y + r], [x - r, y]], 99);
+  ctx.fillStyle = '#eceff4'; ctx.fill();
+}
+function marker(ctx, x, y) {
+  circle(ctx, x, y, 8.9); stroke(ctx, 'rgba(12,17,24,0.85)', 2.2);
+  circle(ctx, x, y, 6.5); ctx.fillStyle = '#ff4d4d'; ctx.fill(); stroke(ctx, '#fff', 1.7);
+}
+function track(now, from, to, point) {
+  const pts = [];
+  for (let dt = from; dt <= to; dt += 30) pts.push(point(sat(now + dt)));
+  return pts;
+}
+function footprint() {
+  const e = C.minEl * RAD, psi = Math.acos(C.re / C.a * Math.cos(e)) - e, la = C.gsLat * RAD, pts = [];
+  for (let b = 0; b <= 360; b += 4) {
+    const lat = Math.asin(Math.sin(la) * Math.cos(psi) + Math.cos(la) * Math.sin(psi) * Math.cos(b * RAD));
+    const dLon = Math.atan2(Math.sin(b * RAD) * Math.sin(psi) * Math.cos(la), Math.cos(psi) - Math.sin(la) * Math.sin(lat));
+    pts.push([X((C.gsLon + dLon / RAD + 540) % 360 - 180), Y(lat / RAD)]);
+  }
+  path(m, pts, W * 0.45);
+  m.setLineDash([3, 3]); stroke(m, 'rgba(190,208,224,0.62)', 1.2); m.setLineDash([]);
+}
+
+function draw() {
+  const now = Date.now() / 1000, cur = sat(now);
+  // 2D map
+  m.fillStyle = '#0d1520'; m.fillRect(0, 0, W, H);
+  for (const ring of rings) {
+    path(m, ring.map(([lon, lat]) => [X(lon), Y(lat)]), W * 0.5);
+    m.fillStyle = 'rgba(72,98,86,0.48)'; m.fill(); stroke(m, 'rgba(205,224,214,0.82)', 1.15);
+  }
+  for (const [from, to, colour] of [[-period, 0, BEHIND], [0, period, AHEAD]]) {
+    path(m, track(now, from, to, p => [X(p.lon), Y(p.lat)]), W * 0.45); stroke(m, colour, 1.55);
+  }
+  footprint();
+  station(m, X(C.gsLon), Y(C.gsLat), 5.5);
+  marker(m, X(cur.lon), Y(cur.lat));
+
+  // Globe, centred on the satellite
+  const cx = GW / 2, cy = GH / 2, r = Math.max(48, Math.min(GW, GH) * 0.42);
+  const project = (lat, lon, radius) => {
+    const a = lat * RAD, b = cur.lat * RAD, d = (lon - cur.lon) * RAD;
+    if (Math.sin(b) * Math.sin(a) + Math.cos(b) * Math.cos(a) * Math.cos(d) <= -0.02) return null;
+    return [cx + radius * Math.cos(a) * Math.sin(d), cy - radius * (Math.cos(b) * Math.sin(a) - Math.sin(b) * Math.cos(a) * Math.cos(d))];
+  };
+  g.fillStyle = '#0c1118'; g.fillRect(0, 0, GW, GH);
+  const grad = g.createRadialGradient(cx - r * 0.32, cy - r * 0.32, r * 0.08, cx, cy, r);
+  grad.addColorStop(0, '#1b2b3d'); grad.addColorStop(0.75, '#0f1926'); grad.addColorStop(1, '#080d14');
+  circle(g, cx, cy, r); g.fillStyle = grad; g.fill(); stroke(g, 'rgba(145,175,200,0.42)', 1.2);
+  g.save(); circle(g, cx, cy, r); g.clip();
+  for (const ring of rings) {
+    path(g, ring.map(([lon, lat]) => project(lat, lon, r)), r * 0.28); stroke(g, 'rgba(205,224,214,0.8)', 1.1);
+  }
+  g.restore();
+  for (const [from, to, colour] of [[-1500, 0, BEHIND], [0, 1500, AHEAD]]) {
+    path(g, track(now, from, to, p => project(p.lat, p.lon, r * 1.05)), r * 0.45); stroke(g, colour, 1.6);
+  }
+  const gs = project(C.gsLat, C.gsLon, r);
+  if (gs) station(g, ...gs, 4.5);
+  marker(g, cx, cy);
+
+  const aos = cur.el >= C.minEl, signed = v => (v >= 0 ? '+' : '') + v.toFixed(1) + '°';
+  document.getElementById('sub').textContent = `SOLARIA-3U // ${signed(cur.lat)}, ${signed(cur.lon)} // 550 km Dawn-Dusk J2 SSO`;
+  const pass = document.getElementById('pass');
+  pass.textContent = `RSOC ADL // ${aos ? 'AOS' : C.forceDl ? 'SIM RX' : 'LOS'} | EL ${signed(cur.el)} (${cur.slant.toFixed(0)} km)`;
+  pass.style.color = aos || C.forceDl ? '#7fb08a' : '#cfd4dc';
+}
+
+function size(canvas, ctx, w, h) {
+  const dpr = window.devicePixelRatio || 1;
+  canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+function resize() {
+  const avail = Math.max(260, document.getElementById('bar').clientWidth - 28);
+  const stacked = avail < 820;
+  document.getElementById('split').style.flexDirection = stacked ? 'column' : 'row';
+  W = stacked ? Math.min(480, avail) : Math.min(820, Math.floor(avail * 0.64));
+  H = Math.round(W / 2);
+  GW = stacked ? avail : Math.max(260, avail - W - 16);
+  GH = stacked ? Math.min(300, Math.max(250, Math.round(avail * 0.85))) : H;
+  size(map, m, W, H); size(globe, g, GW, GH);
+  draw();
+}
+
+const KEY = 'solaria_world_rings_v1';
+try { rings = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+if (!rings.length) {
+  fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json').then(r => r.json()).then(topo => {
+    rings = topojson.feature(topo, topo.objects.countries).features.filter(f => f.geometry)
+      .flatMap(f => f.geometry.type === 'Polygon' ? f.geometry.coordinates : f.geometry.coordinates.flat());
+    try { localStorage.setItem(KEY, JSON.stringify(rings)); } catch (e) {}
+    draw();
+  }).catch(() => {});
+}
+resize();
+window.addEventListener('resize', resize);
+setInterval(draw, 1000);
+</script>

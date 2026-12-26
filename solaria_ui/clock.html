@@ -1,0 +1,24 @@
+<style>
+  #box { box-sizing:border-box; width:100%; background:#131519; border:1px solid #262a33; border-radius:3px; padding:12px 18px; font-family:'JetBrains Mono',Consolas,monospace; display:flex; justify-content:space-between; align-items:center; color:#d8dce3; font-variant-numeric:tabular-nums; user-select:none; }
+  .k { color:#969dab; font-size:11px; letter-spacing:.06em; }
+</style>
+<div id="box">
+  <div><div class="k">UTC / ADELAIDE</div>
+    <div id="utc" style="font-weight:700;color:#f0f3f8;font-size:15px;margin-top:3px"></div>
+    <div id="adl" style="font-weight:600;color:#9bb0c1;font-size:13px;margin-top:3px"></div></div>
+  <div style="text-align:right"><div class="k">POLL</div>
+    <div id="cd" style="font-weight:700;color:#7fb08a;font-size:17px;margin-top:4px"></div></div>
+</div>
+<script>
+  const fmt = new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Adelaide', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZoneName: 'short' });
+  let sec = 60;
+  function tick() {
+    const now = new Date(), p = Object.fromEntries(fmt.formatToParts(now).map(x => [x.type, x.value]));
+    utc.textContent = now.toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
+    adl.textContent = `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second} ${p.timeZoneName}`;
+    cd.textContent = sec + 's';
+    sec = sec > 1 ? sec - 1 : 60;
+  }
+  tick();
+  setInterval(tick, 1000);
+</script>
