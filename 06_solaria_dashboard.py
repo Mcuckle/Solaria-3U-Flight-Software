@@ -177,7 +177,7 @@ def find_pass(start_s, step):
 
 
 @st.fragment
-def flux_chart(df):
+def flux_chart(df, height=350):
     head, control = st.columns([1.45, 1.0], vertical_alignment="center")
     with control:
         label = st.segmented_control("Time Window", list(WINDOWS), default="6 Hour", key="flux_time_window",
@@ -191,7 +191,7 @@ def flux_chart(df):
     plot["Time"] = plot.UTC.dt.strftime("%Y-%m-%d %H:%M UTC")
     plot["Value"] = plot.Flux.map("{:.2e}".format)
     last_t, last_f = df.time.iat[-1], float(df.flux.iat[-1])
-    injected = inject_flare
+    injected = ss.get("inject_flare_toggle", False)
 
     axis = dict(gridColor="#1b1e24", domainColor="#2c303a", labelColor="#9ba3b2", titleColor="#9ba3b2")
     line = alt.Chart(plot).mark_line(color="#e07070" if injected else "#9bb0c1", strokeWidth=2).encode(
@@ -215,7 +215,7 @@ def flux_chart(df):
         marker.mark_point(size=90, filled=True, color="#ff4d4d", stroke="#fff", strokeWidth=1.5).encode(x="UTC:T", y="Flux:Q"),
         marker.mark_text(align="right", dx=-8, dy=-11, fontSize=11, font="monospace", fontWeight="bold",
                          color="#ff8585").encode(x="UTC:T", y="Flux:Q", text="Label:N"),
-    ).properties(height=350, background="#111317", padding={"left": 6, "right": 10, "top": 8, "bottom": 6}
+    ).properties(height=height, background="#111317", padding={"left": 6, "right": 10, "top": 8, "bottom": 6}
                  ).configure_view(stroke="#262a33", fill="#111317")
     st.altair_chart(chart, use_container_width=True, theme=None)
 
@@ -347,7 +347,7 @@ WELCOME_STEPS = [  # (title, picture, text). other names are PNG files in the gu
      "Look here first. The big code is how strong the Sun's X-rays are right now, from <b>B</b> (weakest) through <b>C</b> "
      "and <b>M</b> to <b>X</b> (strongest). Beside it is the verdict: <b>Routine</b> or <b>High priority</b>."),
     ("The X-ray graph", "graph",
-     "X-ray strength over time. Spikes are usually flares. The dashed lines show where <b>C</b>, <b>M</b> and <b>X</b> class begin."),
+     "X-ray strength over time. Spikes are usually flares. The dashed lines show where <b>C</b>, <b>M</b> and <b>X</b> class begin. This one is live, so try the buttons."),
     ("The flare list", "flare_list",
      "Each flare of C class or stronger from the last 3 days, what the onboard AI made of it and whether it has reached the ground."),
     ("Orbit and extras", "orbit",
@@ -380,13 +380,25 @@ def mission_brief():
 def welcome():
     step, last = ss.step, len(WELCOME_STEPS) - 1
     title, picture, text = WELCOME_STEPS[step]
-    if not picture.startswith("<"):
+    live = None
+    if picture == "graph":
+        try:
+            live = fetch_goes()
+        except Exception:
+            pass  # feed down: fall back to the screenshot
+    if live is None and not picture.startswith("<"):
         picture = picture_tag(picture, "w-art" if picture == "mission" else "w-img")
     dots = "".join("<b>●</b>" if i == step else "●" for i in range(last + 1))
     _, middle, _ = st.columns([1, 14, 1])
     with middle, st.container(key="welcome_page"):
-        html(f'<div class="welcome"><div class="w-eyebrow">SOLARIA-3U welcome guide, {step + 1} of {last + 1}</div>'
-             f'<div class="w-title">{title}</div>{picture}<p>{text}</p><div class="w-dots">{dots}</div></div>')
+        head = f'<div class="w-eyebrow">SOLARIA-3U welcome guide, {step + 1} of {last + 1}</div><div class="w-title">{title}</div>'
+        foot = f'<p>{text}</p><div class="w-dots">{dots}</div>'
+        if live is None:
+            html(f'<div class="welcome">{head}{picture}{foot}</div>')
+        else:  # the real graph: bigger and sharper than a screenshot
+            html(f'<div class="welcome">{head}</div>')
+            flux_chart(live, height=440)
+            html(f'<div class="welcome">{foot}</div>')
         _, back_col, skip_col, next_col, _ = st.columns([1, 2, 2, 2, 1])
         back_col.button("Back", key="back", use_container_width=True, 
                         on_click=lambda: ss.update(step=step - 1) if step else ss.update(briefed=False))
@@ -518,6 +530,7 @@ button[data-baseweb="tab"] p, div[data-testid="stExpander"] summary p, div[data-
 .welcome .w-dots b { color: #9bc5ea; }
 div[data-testid="stButton"] button:disabled { opacity: .35; }
 @media (max-width: 600px) { .w-grid { grid-template-columns: 1fr; } }
+.st-key-show_welcome { margin-top: 14px; }
 .st-key-show_welcome button { height: 30px !important; min-height: 30px !important; font-size: .75rem !important; }
 """,
 "clock.html": r"""
