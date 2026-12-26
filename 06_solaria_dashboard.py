@@ -321,24 +321,6 @@ def mission_console():
             components.html(asset("geo.html").replace("__CONFIG__", json.dumps(config)), height=640)
 
 
-MISSION_SVG = """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 720 250' font-family='monospace' font-size='14' text-anchor='middle'>
-<rect width='720' height='250' fill='#0d1218'/>
-<circle cx='80' cy='105' r='52' fill='#f4b740'/>
-<path d='M122 74C178 30 200 112 132 112M108 62C132 14 162 42 127 80' fill='none' stroke='#ff7a45' stroke-width='6' stroke-linecap='round'/>
-<path d='M170 112q12-12 24 0t24 0t24 0t24 0t24 0' fill='none' stroke='#ff9d6b' stroke-width='2.5'/>
-<g fill='#2f5f8f' stroke='#9bc5ea'><path d='M298 100h40v40h-40zM374 100h40v40h-40z'/><path d='M318 100v40M394 100v40M298 120h40M374 120h40' fill='none'/></g>
-<rect x='338' y='72' width='36' height='96' rx='3' fill='#cbd3e0'/><path d='M338 104h36M338 136h36' stroke='#515a6b'/>
-<circle cx='690' cy='330' r='170' fill='#1b3a57' stroke='#5d87ad' stroke-width='2'/>
-<path d='M598 164a15 15 0 0 0 24 17zM610 173l-5 10' fill='#eceff4' stroke='#eceff4' stroke-width='2'/>
-<path d='M382 160Q480 215 592 180' fill='none' stroke='#7fb08a' stroke-width='2.5' stroke-dasharray='7 6'/>
-<g fill='#e2e6ee'><text x='85' y='195'>Solar flare</text><text x='356' y='205'>SOLARIA-3U</text><text x='600' y='140'>Adelaide</text></g>
-<g fill='#9ba3b2' font-size='12'><text x='232' y='92'>X-rays</text><text x='356' y='224'>measures and rates</text><text x='492' y='216' fill='#7fb08a'>downlink</text></g></svg>"""
-
-
-def image(data, kind):
-    return f'<img class="w-img" src="data:image/{kind};base64,{base64.b64encode(data).decode()}">'
-
-
 def picture_tag(name, css="w-img"):
     """An image from the guide_images folder, or nothing if the file isn't there."""
     path = Path(__file__).parent / "guide_images" / f"{name}.png"
@@ -358,7 +340,7 @@ WELCOME_STEPS = [  # (title, picture, text). other names are PNG files in the gu
     ("How it works", tiles([
         ("1. Capture", "X-ray energy from the Sun is measured."),
         ("2. Classify", "The flux level and an onboard AI rate it High priority or Routine."),
-        ("3. Downlink", "Results wait on board until the satellite passes over Adelaide."),
+        ("3. Downlink", "Results wait on board until the satellite passes over a ground station."),
         ("4. Read", "The ground station shows them, ready to understand."),
     ]), "X-ray readings are real NOAA GOES data. The satellite, orbit, downlink and health values are simulated."),
     ("The headline", "headline",
@@ -370,7 +352,7 @@ WELCOME_STEPS = [  # (title, picture, text). other names are PNG files in the gu
      "Each flare of C class or stronger from the last 3 days, what the onboard AI made of it and whether it has reached the ground."),
     ("Orbit and extras", "orbit",
      "The <b>red dot</b> is the satellite, <b>blue</b> is where it has been, <b>yellow</b> is where it is going and the white "
-     "diamond is Adelaide. Click any <b>i</b> icon for a plain explanation, or open <b>Demo controls</b> to add a pretend flare."),
+     "diamond is the ground station. Click any <b>i</b> icon for a plain explanation, or open <b>Demo controls</b> to add a pretend flare."),
 ]
 
 
@@ -398,16 +380,14 @@ def mission_brief():
 def welcome():
     step, last = ss.step, len(WELCOME_STEPS) - 1
     title, picture, text = WELCOME_STEPS[step]
-    if picture == "mission":
-        picture = image(MISSION_SVG.encode(), "svg+xml")
-    elif not picture.startswith("<"):
-        picture = picture_tag(picture)
+    if not picture.startswith("<"):
+        picture = picture_tag(picture, "w-art" if picture == "mission" else "w-img")
     dots = "".join("<b>●</b>" if i == step else "●" for i in range(last + 1))
-    _, middle, _ = st.columns([1, 4, 1])
+    _, middle, _ = st.columns([1, 14, 1])
     with middle, st.container(key="welcome_page"):
         html(f'<div class="welcome"><div class="w-eyebrow">SOLARIA-3U welcome guide, {step + 1} of {last + 1}</div>'
              f'<div class="w-title">{title}</div>{picture}<p>{text}</p><div class="w-dots">{dots}</div></div>')
-        back_col, skip_col, next_col = st.columns(3)
+        _, back_col, skip_col, next_col, _ = st.columns([1, 2, 2, 2, 1])
         back_col.button("Back", key="back", use_container_width=True, 
                         on_click=lambda: ss.update(step=step - 1) if step else ss.update(briefed=False))
         skip_col.button("Skip to dashboard", key="skip", use_container_width=True, on_click=open_dashboard)
@@ -528,8 +508,9 @@ button[data-baseweb="tab"] p, div[data-testid="stExpander"] summary p, div[data-
 .welcome b { color: #f2f5fa; }
 .w-eyebrow { font: 600 .76rem var(--mono); letter-spacing: .12em; text-transform: uppercase; color: #9bc5ea; }
 .w-title { font: 700 1.8rem/1.25 var(--mono); color: #f0f3f8; margin: 8px 0 18px; }
-.w-img { display: block; margin: 0 auto !important; max-width: 100%; max-height: 320px; border: 1px solid #262a33; border-radius: 12px; }
-.w-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.w-art { display: block; width: 100%; max-width: 920px; margin: 0 auto !important; }
+.w-img { display: block; width: 100%; margin: 0 auto !important; border: 1px solid #262a33; border-radius: 12px; }
+.w-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; max-width: 760px; margin: 0 auto; }
 .w-card { background: #131519; border: 1px solid #262a33; border-radius: 12px; padding: 18px 16px; }
 .w-card b { display: block; font: 600 .98rem var(--mono); margin-bottom: 6px; }
 .w-card span { font-size: .9rem; line-height: 1.55; color: #aab2c0; }
