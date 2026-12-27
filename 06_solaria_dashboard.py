@@ -556,6 +556,11 @@ div[data-testid="stExpander"] summary { padding-right: 40px; }
 @media (max-width: 640px) { .brand-logo { width: 54px; height: 54px; } }
 /* keep the chart's hover toolbar clear of the info icon */
 [class*="st-key-card_"] [data-testid="stElementToolbar"] { right: 30px !important; }
+@media (min-width: 641px) {  /* title block spans the same height as the logo */
+  .brand-text { display: flex; flex-direction: column; justify-content: space-between; min-height: 76px; padding: 3px 0 1px; }
+  .brand-text .title { font-size: clamp(1.2rem, 2.55vw, 2.3rem); line-height: 1; }
+  .brand-text .subtitle { font-size: clamp(.83rem, 1.4vw, 1.25rem); line-height: 1.1; margin: 0; }
+}
 """,
 "clock.html": r"""
 <style>
@@ -764,7 +769,7 @@ model = load_model()
 
 title_col, clock_col = st.columns([3.1, 1.65], vertical_alignment="center")
 with title_col:
-    html(f'<div class="brand">{picture_tag("logo", "brand-logo")}<div><div class="title">SOLARIA-3U // MISSION CONTROL</div>'
+    html(f'<div class="brand">{picture_tag("logo", "brand-logo")}<div class="brand-text"><div class="title">SOLARIA-3U // MISSION CONTROL</div>'
          '<div class="subtitle">Solar flare watch from a dawn-dusk orbit</div></div></div>')
     st.button("Welcome guide", key="show_welcome", on_click=lambda: ss.update(entered=False, briefed=True))
 with clock_col, card("clock"):
