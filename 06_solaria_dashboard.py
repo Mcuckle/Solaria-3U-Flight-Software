@@ -29,7 +29,7 @@ AI_LABELS = ("MINOR (B/C)", "MAJOR (M/X)")
 WINDOWS = {"6 Hour": (6, 1), "3 Day": (72, 3), "6 Day": (144, 6)}  # hours, bin minutes
 
 INFO = {  # text behind each info icon
-    "sun": "**The Sun and our next contact**\n\nThe Sun icon changes colour and pulses faster as the Sun gets more active. The **B C M X** meter shows the current level. **Click the Sun** for a space fact.\n\n**Next Adelaide pass** counts down to when the satellite is next in range to send its data. The orbit is simulated.",
+    "sun": "**The Sun and our next contact**\n\nThe Sun icon changes colour and pulses faster as the Sun gets more active. The **B C M X** meter shows the current level. **Click the Sun** for a space fact.\n\n**Next Adelaide pass** counts down to when the satellite is next in range to send its data to the ground station. The orbit and ground station are simulated.",
     "clock": "**Clock**\n\n**UTC** is the standard world time that mission control uses. Under it is **Adelaide** local time, where our ground station is.\n\n**POLL** counts down to the next data update, about once a minute.",
     "demo": "**Demo controls**\n\nFor trying things out.\n\n**Inject Flare** adds a pretend solar flare so you can see how the dashboard reacts. It is not real data. **Flare Preset** sets how big it is. Switch it off to go back to real readings.\n\n**Simulate Adelaide Pass** pretends the satellite is overhead now, so it sends down its stored results.",
     "hero": "**What is the Sun doing right now?**\n\nThe big code is the flare strength. The letters go **B, C, M, X** from weakest to strongest, and each letter is 10 times stronger than the one before. The number fine-tunes it, so B6 is three times B2.\n\n**ROUTINE** means nothing serious. **HIGH PRIORITY** means a strong flare (M or X), or the onboard AI expects one.\n\n**Confidence** is the AI's own score of how sure it is. It is not a guarantee.",
@@ -242,7 +242,7 @@ def events_table(events, sampled, t):
         table = pd.DataFrame({
             "Peak (UTC)": events.time.map(lambda x: f"{x:%d %b %H:%M}"),
             "Class": events.Class,
-            "Priority": events.Priority.map({"HIGH": "🔴 HIGH", "ROUTINE": "Routine"}),
+            "Priority": events.Priority.map({"HIGH": "HIGH", "ROUTINE": "Routine"}),
             "X-ray flux (W/m²)": events.Flux.map("{:.1e}".format),
             "Onboard AI": events["Onboard AI"],
             "Downlink": status,
@@ -261,7 +261,7 @@ def detail_tabs(data, status, t, flux, sampled, ai_state, priority):
     elev, slant = adelaide_look(t)
     in_aos = elev >= MIN_ELEV_DEG
     # 4. Everything else, one click away
-    orbit_tab, link_tab, health_tab = st.tabs(["🛰️ Orbit", "📡 Ground station link", "🔋 Spacecraft health"])
+    orbit_tab, link_tab, health_tab = st.tabs(["Orbit", "Ground station link", "Spacecraft health"])
     with link_tab:
         next_pass = find_pass(t, 60)
         next_text = "In progress" if in_aos else f"{pd.to_datetime(next_pass, unit='s'):%d %b %H:%M}" if next_pass else "None in 48 h"
@@ -343,12 +343,12 @@ def sun_status():
 
 def announce_flare():
     if ss.inject_flare_toggle:
-        st.toast(f"{ss.get('sim_flare_preset', 'X4.2')} flare injected. Watch the headline and graph.", icon="☀️")
+        st.toast(f"{ss.get('sim_flare_preset', 'X4.2')} flare injected. Watch the headline and graph.")
 
 
 def simulate_pass():
     ss.update(sim_pass_at=time.time())
-    st.toast("Adelaide pass: flare results received.", icon="📡")
+    st.toast("Adelaide pass: flare results received.")
 
 
 def picture_tag(name, css="w-img"):
@@ -890,7 +890,7 @@ with clock_col, card("clock"):
     components.html(ASSETS["clock.html"], height=94)
 
 with card("demo"):
-    with st.expander("🎮 Demo controls: inject a flare or simulate a pass"):
+    with st.expander("Demo controls: inject a flare or simulate a pass"):
         a, b, c = st.columns([1, 2, 2], vertical_alignment="bottom")
         inject_flare = a.toggle("Inject Flare", key="inject_flare_toggle", on_change=announce_flare)
         preset = b.selectbox("Flare Preset", PRESETS, index=5, key="sim_flare_preset")
