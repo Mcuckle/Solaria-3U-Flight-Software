@@ -29,6 +29,7 @@ AI_LABELS = ("MINOR (B/C)", "MAJOR (M/X)")
 WINDOWS = {"6 Hour": (6, 1), "3 Day": (72, 3), "6 Day": (144, 6)}  # hours, bin minutes
 
 INFO = {  # text behind each info icon
+    "sun": "**The Sun and our next contact**\n\nThe Sun icon changes colour and pulses faster as the Sun gets more active. The **B C M X** meter shows the current level. **Click the Sun** for a space fact.\n\n**Next Adelaide pass** counts down to when the satellite is next in range to send its data. The orbit is simulated.",
     "clock": "**Clock**\n\n**UTC** is the standard world time that mission control uses. Under it is **Adelaide** local time, where our ground station is.\n\n**POLL** counts down to the next data update, about once a minute.",
     "demo": "**Demo controls**\n\nFor trying things out.\n\n**Inject Flare** adds a pretend solar flare so you can see how the dashboard reacts. It is not real data. **Flare Preset** sets how big it is. Switch it off to go back to real readings.\n\n**Simulate Adelaide Pass** pretends the satellite is overhead now, so it sends down its stored results.",
     "hero": "**What is the Sun doing right now?**\n\nThe big code is the flare strength. The letters go **B, C, M, X** from weakest to strongest, and each letter is 10 times stronger than the one before. The number fine-tunes it, so B6 is three times B2.\n\n**ROUTINE** means nothing serious. **HIGH PRIORITY** means a strong flare (M or X), or the onboard AI expects one.\n\n**Confidence** is the AI's own score of how sure it is. It is not a guarantee.",
@@ -260,7 +261,7 @@ def detail_tabs(data, status, t, flux, sampled, ai_state, priority):
     elev, slant = adelaide_look(t)
     in_aos = elev >= MIN_ELEV_DEG
     # 4. Everything else, one click away
-    orbit_tab, link_tab, health_tab = st.tabs(["Orbit", "Ground station link", "Spacecraft health"])
+    orbit_tab, link_tab, health_tab = st.tabs(["🛰️ Orbit", "📡 Ground station link", "🔋 Spacecraft health"])
     with link_tab:
         next_pass = find_pass(t, 60)
         next_text = "In progress" if in_aos else f"{pd.to_datetime(next_pass, unit='s'):%d %b %H:%M}" if next_pass else "None in 48 h"
@@ -322,6 +323,32 @@ def mission_console():
         flux_chart(data)
     status = events_table(events, sampled, t)
     detail_tabs(data, status, t, flux, sampled, ai_state, priority)
+
+
+@st.fragment(run_every="60s")
+def sun_status():
+    """Header widget: how lively the Sun is, and a countdown to the next Adelaide pass."""
+    t = time.time()
+    try:
+        data = fetch_goes()
+    except Exception:
+        return  # the main panel already reports a feed outage
+    if ss.get("inject_flare_toggle"):
+        data = inject_ramp(data, ss.get("sim_flare_preset", "X4.2"))
+    contact = bool(t - ss.sim_pass_at < 60 or adelaide_look(t)[0] >= MIN_ELEV_DEG)
+    target = 0 if contact else find_pass(t - t % 10, 10) or 0
+    config = dict(level=classify_flux(float(data.flux.iat[-1])), target=target, contact=contact)
+    components.html(ASSETS["sun.html"].replace("__CONFIG__", json.dumps(config)), height=94)
+
+
+def announce_flare():
+    if ss.inject_flare_toggle:
+        st.toast(f"{ss.get('sim_flare_preset', 'X4.2')} flare injected. Watch the headline and graph.", icon="☀️")
+
+
+def simulate_pass():
+    ss.update(sim_pass_at=time.time())
+    st.toast("Adelaide pass: flare results received.", icon="📡")
 
 
 def picture_tag(name, css="w-img"):
@@ -418,6 +445,7 @@ def welcome():
 # ---------- Page styling, clock and globe (CSS / HTML / JavaScript) ----------
 ASSETS = {
 "style.css": r"""
+@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@500;700&display=swap");
 :root { --mono: "JetBrains Mono", Consolas, monospace; }
 *, *::before, *::after { box-sizing: border-box; }
 .stApp { background: #0d0e11; color: #d8dce3; font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; font-size: 15px; }
@@ -556,15 +584,99 @@ div[data-testid="stExpander"] summary { padding-right: 40px; }
 @media (max-width: 640px) { .brand-logo { width: 54px; height: 54px; } }
 /* keep the chart's hover toolbar clear of the info icon */
 [class*="st-key-card_"] [data-testid="stElementToolbar"] { right: 30px !important; }
-@media (min-width: 641px) {  /* title block spans the same height as the logo */
-  .brand-text { display: flex; flex-direction: column; justify-content: space-between; min-height: 76px; padding: 3px 0 1px; }
-  .brand-text .title { font-size: clamp(1.2rem, 2.55vw, 2.3rem); line-height: 1; }
-  .brand-text .subtitle { font-size: clamp(.83rem, 1.4vw, 1.25rem); line-height: 1.1; margin: 0; }
-}
+
+/* Sleek finish */
+:root { --accent: #f0a629; --line: #262c38; --panel: linear-gradient(135deg, #171b24, #10131a); --head: "Space Grotesk", var(--mono); }
+.stApp { background: radial-gradient(900px 420px at 8% -6%, rgba(240,166,41,.11), transparent 62%), radial-gradient(900px 520px at 96% -4%, rgba(86,140,200,.11), transparent 62%), #0b0d12; }
+.title, .w-title, .hero-flag { font-family: var(--head) !important; }
+.brand-logo { filter: drop-shadow(0 0 12px rgba(240,166,41,.35)); transition: transform .9s ease; }
+.brand-logo:hover { transform: rotate(360deg); }
+.hero { border-radius: 14px; background: linear-gradient(90deg, rgba(127,176,138,.16), #12151c 55%); }
+.hero.hi { background: linear-gradient(90deg, rgba(217,107,107,.3), #171216 60%); animation: alert 1.4s ease-in-out infinite; }
+@keyframes alert { 50% { box-shadow: 0 0 22px rgba(217,107,107,.5); } }
+div[data-testid="stMetric"], .strip-3, .strip-7, .pkt-box { border-radius: 14px; border-color: var(--line); background: var(--panel); }
+div[data-testid="stMetric"] { transition: transform .2s ease, border-color .2s ease; }
+div[data-testid="stMetric"]:hover { transform: translateY(-3px); border-color: var(--accent); }
+div[data-testid="stExpander"] details { border-radius: 14px; border-color: var(--line); background: var(--panel); }
+.ops-section-hdr { border-bottom: none; color: #cbd3e0; }
+.ops-section-hdr::before { content: ""; display: inline-block; width: 4px; height: 13px; margin-right: 10px; border-radius: 4px; background: var(--accent); vertical-align: -2px; }
+div[data-testid="stButton"] button { border-radius: 999px; }
+div[data-testid="stButton"] button:hover { border-color: var(--accent); color: var(--accent); }
+button[data-testid="stBaseButton-segmented_controlActive"] { color: var(--accent) !important; border-color: var(--accent) !important; background: rgba(240,166,41,.12) !important; }
+div[data-baseweb="tab-highlight"] { background: var(--accent) !important; }
+button[data-baseweb="tab"][aria-selected="true"] p { color: var(--accent) !important; }
+div[data-testid="stVegaLiteChart"], div[data-testid="stArrowVegaLiteChart"], div[data-testid="stDataFrame"] { border-radius: 14px; overflow: hidden; }
+@media (prefers-reduced-motion: reduce) { .hero.hi { animation: none; } .brand-logo:hover { transform: none; } }
+""",
+"sun.html": r"""
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  body { margin:0; }
+  #box { box-sizing:border-box; height:92px; display:flex; align-items:center; gap:14px; padding:8px 34px 8px 10px; border:1px solid #262c38; border-radius:14px; background:linear-gradient(135deg,#171b24,#10131a); font-family:'JetBrains Mono',Consolas,monospace; color:#e2e6ee; overflow:hidden; }
+  #sun { flex:none; width:68px; height:68px; padding:0; border:0; background:none; cursor:pointer; }
+  .fill { fill:var(--c); } .rays { stroke:var(--c); transform-origin:34px 34px; animation:spin 30s linear infinite; }
+  .halo { fill:var(--c); opacity:.22; transform-origin:34px 34px; animation:pulse var(--s) ease-in-out infinite; }
+  @keyframes pulse { 50% { transform:scale(1.18); opacity:.42; } }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion:reduce) { * { animation:none !important; } }
+  .mid { flex:1; min-width:0; } .k { font-size:10px; letter-spacing:.08em; color:#8c93a2; }
+  #mood { margin:3px 0 7px; font-size:14px; font-weight:700; color:var(--c); }
+  .meter { display:flex; gap:4px; } .meter span { flex:1; max-width:34px; padding:2px 0; border-radius:4px; background:#222836; color:#6f7888; font-size:10px; text-align:center; }
+  .meter span.on { background:var(--c); color:#10131a; font-weight:700; }
+  #fact { display:none; font-size:11px; line-height:1.35; color:#cbd3e0; }
+  .pass { flex:none; padding-left:14px; border-left:1px solid #262c38; text-align:right; } #cd { margin:3px 0; font-size:20px; font-weight:700; } #at { font-size:10px; color:#8c93a2; }
+  @media (max-width:420px) { #box { gap:8px; padding-left:6px; } #sun { width:48px; height:48px; } #mood { font-size:11px; } #cd { font-size:14px; } .pass { padding-left:8px; } .k { font-size:8px; letter-spacing:0; } }
+</style>
+<div id="box">
+  <button id="sun" title="Click me for a space fact" aria-label="Show a space fact">
+    <svg viewBox="0 0 68 68" width="100%" height="100%">
+      <circle class="halo" cx="34" cy="34" r="25"/>
+      <path class="rays" stroke-width="3" stroke-linecap="round" d="M34 3v7M34 58v7M3 34h7M58 34h7M12 12l5 5M51 51l5 5M12 56l5-5M51 17l5-5"/>
+      <circle class="fill" cx="34" cy="34" r="18"/>
+    </svg>
+  </button>
+  <div class="mid">
+    <div id="live"><div class="k">THE SUN RIGHT NOW</div><div id="mood"></div><div class="meter"><span>B</span><span>C</span><span>M</span><span>X</span></div></div>
+    <div id="fact"></div>
+  </div>
+  <div class="pass"><div class="k">NEXT ADELAIDE PASS</div><div id="cd">--</div><div id="at"></div></div>
+</div>
+<script>
+  const C = __CONFIG__, el = id => document.getElementById(id);
+  const [colour, mood, speed] = { B:['#f5c542','Calm',4], C:['#f59a3c','Active',2.6], M:['#f06a4a','Strong flare',1.4], X:['#e8484f','Extreme flare',0.8] }[C.level[0]];
+  document.documentElement.style.setProperty('--c', colour);
+  document.documentElement.style.setProperty('--s', speed + 's');
+  el('mood').textContent = mood + ' · ' + C.level;
+  document.querySelectorAll('.meter span').forEach(x => x.classList.toggle('on', x.textContent === C.level[0]));
+
+  const FACTS = ['A flare’s X-rays reach Earth in about 8 minutes.', 'Each flare class is 10 times stronger than the one before.',
+    'SOLARIA-3U would circle Earth about every 96 minutes.', 'The Sun gets busier and quieter in a cycle of about 11 years.',
+    'A 3U CubeSat is about 10 × 10 × 34 cm.', 'In 1859, astronomer Richard Carrington saw a huge flare as a bright flash.'];
+  let next = Math.floor(Math.random() * FACTS.length), timer;
+  el('sun').onclick = () => {
+    el('fact').textContent = FACTS[next++ % FACTS.length];
+    el('fact').style.display = 'block'; el('live').style.display = 'none';
+    clearTimeout(timer);
+    timer = setTimeout(() => { el('fact').style.display = 'none'; el('live').style.display = 'block'; }, 6000);
+  };
+
+  function tick() {
+    const left = Math.round(C.target - Date.now() / 1000);
+    if (C.contact || (C.target && left <= 0)) {
+      el('cd').textContent = 'IN CONTACT'; el('cd').style.color = '#7fb08a'; el('at').textContent = 'receiving data';
+    } else if (C.target) {
+      el('cd').textContent = [left / 3600, left % 3600 / 60, left % 60].map(v => String(Math.floor(v)).padStart(2, '0')).join(':');
+      el('at').textContent = 'at ' + new Date(C.target * 1000).toISOString().slice(11, 16) + ' UTC';
+    }
+  }
+  tick();
+  setInterval(tick, 1000);
+</script>
 """,
 "clock.html": r"""
 <style>
-  #box { box-sizing:border-box; width:100%; background:#131519; border:1px solid #262a33; border-radius:3px; padding:12px 36px 12px 18px; font-family:'JetBrains Mono',Consolas,monospace; display:flex; justify-content:space-between; align-items:center; color:#d8dce3; font-variant-numeric:tabular-nums; user-select:none; }
+  body { margin:0; }
+  #box { box-sizing:border-box; width:100%; height:92px; background:linear-gradient(135deg,#171b24,#10131a); border:1px solid #262c38; border-radius:14px; padding:12px 36px 12px 18px; font-family:'JetBrains Mono',Consolas,monospace; display:flex; justify-content:space-between; align-items:center; color:#d8dce3; font-variant-numeric:tabular-nums; user-select:none; }
   .k { color:#969dab; font-size:11px; letter-spacing:.06em; }
 </style>
 <div id="box">
@@ -590,7 +702,7 @@ div[data-testid="stExpander"] summary { padding-right: 40px; }
 """,
 "geo.html": r"""
 <style>
-  #bar { box-sizing:border-box; width:100%; background:#0d1218; border:1px solid #262a33; border-radius:3px; padding:10px 12px; font-family:'JetBrains Mono',Consolas,monospace; color:#cfd4dc; }
+  #bar { box-sizing:border-box; width:100%; background:#0d1218; border:1px solid #262a33; border-radius:14px; padding:10px 12px; font-family:'JetBrains Mono',Consolas,monospace; color:#cfd4dc; }
   #hdr { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; font-size:11.5px; padding-bottom:8px; margin-bottom:10px; border-bottom:1px solid #1e242e; font-variant-numeric:tabular-nums; }
   #split { display:flex; gap:14px; align-items:center; }
   canvas { display:block; border:1px solid #1d242e; }
@@ -767,20 +879,22 @@ if not ss.entered:
     st.stop()
 model = load_model()
 
-title_col, clock_col = st.columns([3.1, 1.65], vertical_alignment="center")
+title_col, status_col, clock_col = st.columns([2.35, 2.05, 1.5], vertical_alignment="center")
 with title_col:
     html(f'<div class="brand">{picture_tag("logo", "brand-logo")}<div class="brand-text"><div class="title">SOLARIA-3U // MISSION CONTROL</div>'
          '<div class="subtitle">Solar flare watch from a dawn-dusk orbit</div></div></div>')
     st.button("Welcome guide", key="show_welcome", on_click=lambda: ss.update(entered=False, briefed=True))
+with status_col, card("sun"):
+    sun_status()
 with clock_col, card("clock"):
     components.html(ASSETS["clock.html"], height=94)
 
 with card("demo"):
-    with st.expander("Demo controls: inject a flare or simulate a pass"):
+    with st.expander("🎮 Demo controls: inject a flare or simulate a pass"):
         a, b, c = st.columns([1, 2, 2], vertical_alignment="bottom")
-        inject_flare = a.toggle("Inject Flare", key="inject_flare_toggle")
+        inject_flare = a.toggle("Inject Flare", key="inject_flare_toggle", on_change=announce_flare)
         preset = b.selectbox("Flare Preset", PRESETS, index=5, key="sim_flare_preset")
-        c.button("Simulate Adelaide Pass", use_container_width=True, on_click=lambda: ss.update(sim_pass_at=time.time()))
+        c.button("Simulate Adelaide Pass", use_container_width=True, on_click=simulate_pass)
 
 mission_console()
 
