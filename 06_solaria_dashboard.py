@@ -450,9 +450,10 @@ ASSETS = {
 *, *::before, *::after { box-sizing: border-box; }
 .stApp { background: #0d0e11; color: #d8dce3; font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; font-size: 15px; }
 header[data-testid="stHeader"] { background: transparent; }
-.block-container { padding-top: 1.25rem; padding-bottom: 2.2rem; max-width: 1480px; }
+.block-container { padding-top: 3rem; padding-bottom: 2.2rem; max-width: 1480px; }
 [data-stale="true"] { opacity: 1 !important; transition: none !important; }
-div[data-testid="stVerticalBlock"] > div { gap: .62rem; }
+div[data-testid="stVerticalBlock"] { gap: 1rem; }
+div[data-testid="stMarkdownContainer"], div[data-testid="stMarkdownContainer"] > :last-child { margin-bottom: 0 !important; }
 .title { font: 700 1.34rem/1.25 var(--mono); color: #f0f3f8; letter-spacing: .03em; }
 .subtitle { font: .83rem var(--mono); color: #9ba3b2; margin-top: 5px; }
 
@@ -495,7 +496,7 @@ div[data-testid="stMetricDelta"] div { color: #9ba3b2 !important; font: .8rem va
 .pkt-v { font-family: var(--mono); color: #eef2f7; font-weight: 500; text-align: right; }
 
 @media (max-width: 768px) {
-  .block-container { padding: .9rem .75rem 2.2rem; }
+  .block-container { padding: 3rem .75rem 2.2rem; }
   div[data-testid="stMetric"] { padding: 11px 12px; }
   div[data-testid="stMetricValue"] { font-size: 1.32rem !important; }
   .strip-3 { grid-template-columns: 1fr; }
@@ -546,8 +547,7 @@ button[data-baseweb="tab"] p, div[data-testid="stExpander"] summary p, div[data-
 .welcome .w-dots b { color: #9bc5ea; }
 div[data-testid="stButton"] button:disabled { opacity: .35; }
 @media (max-width: 600px) { .w-grid { grid-template-columns: 1fr; } }
-.st-key-show_welcome { margin-top: 14px; }
-.st-key-show_welcome button { height: 30px !important; min-height: 30px !important; font-size: .75rem !important; }
+.st-key-show_welcome button { height: 42px !important; min-height: 42px !important; font-size: .8rem !important; }
 
 /* Phones */
 .ops-section-hdr { padding-right: 32px; }
@@ -555,7 +555,9 @@ div[data-testid="stExpander"] summary { padding-right: 40px; }
 .w-scroll { overflow-x: auto; }
 .w-hint { display: none; }
 @media (max-width: 640px) {
-  .block-container { padding-top: 2.75rem; }
+  div[data-testid="stVerticalBlock"] { gap: .75rem; }
+  .st-key-card_clock iframe { height: 64px !important; }
+  .st-key-card_clock div:has(iframe) { height: auto !important; min-height: 0 !important; }
   .title { font-size: 1.1rem; }
   .hero { padding: 14px 16px; gap: 6px 20px; }
   .hero-class { font-size: 2.6rem; }
@@ -570,7 +572,6 @@ div[data-testid="stExpander"] summary { padding-right: 40px; }
   div[data-testid="stMetricDelta"] div { font-size: .62rem !important; white-space: normal !important; }
   button[data-baseweb="tab"] p { font-size: .8rem !important; }
   div[data-testid="stButton"] button p { font-size: .8rem; }
-  .st-key-card_orbit iframe { height: 540px !important; }
   [data-testid="stPopoverBody"] { max-width: 90vw; }
   .w-title { font-size: 1.35rem; }
   .welcome p { font-size: .95rem; }
@@ -607,6 +608,13 @@ div[data-baseweb="tab-highlight"] { background: var(--accent) !important; }
 button[data-baseweb="tab"][aria-selected="true"] p { color: var(--accent) !important; }
 div[data-testid="stVegaLiteChart"], div[data-testid="stArrowVegaLiteChart"], div[data-testid="stDataFrame"] { border-radius: 14px; overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .hero.hi { animation: none; } .brand-logo:hover { transform: none; } }
+
+/* Even spacing; the map frame hugs its content (these heights are a fallback for the script in it) */
+.ops-section-hdr { margin-top: 8px; }
+.st-key-card_orbit div:has(iframe) { height: auto !important; min-height: 0 !important; }
+.st-key-card_orbit iframe { height: calc(min(410px, (100vw - 170px) * .32) + 82px); }
+@media (max-width: 959px) { .st-key-card_orbit iframe { height: 650px; } }
+@media (max-width: 640px) { .st-key-card_orbit iframe { height: 560px; } }
 """,
 "sun.html": r"""
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
@@ -678,6 +686,7 @@ div[data-testid="stVegaLiteChart"], div[data-testid="stArrowVegaLiteChart"], div
   body { margin:0; }
   #box { box-sizing:border-box; width:100%; height:92px; background:linear-gradient(135deg,#171b24,#10131a); border:1px solid #262c38; border-radius:14px; padding:12px 36px 12px 18px; font-family:'JetBrains Mono',Consolas,monospace; display:flex; justify-content:space-between; align-items:center; color:#d8dce3; font-variant-numeric:tabular-nums; user-select:none; }
   .k { color:#969dab; font-size:11px; letter-spacing:.06em; }
+  @media (max-height:70px) { #box { height:62px; padding-top:5px; padding-bottom:5px; } #utc { font-size:13px !important; margin-top:1px !important; } #adl { font-size:11px !important; margin-top:1px !important; } #cd { font-size:14px !important; } }
 </style>
 <div id="box">
   <div><div class="k">UTC / ADELAIDE</div>
@@ -824,6 +833,11 @@ function size(canvas, ctx, w, h) {
   canvas.width = w * dpr; canvas.height = h * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
+function fit() {  // size the frame to the content so no blank space is left underneath
+  const bar = document.getElementById('bar');
+  if (!bar.clientWidth) return;
+  try { window.frameElement.style.height = Math.ceil(bar.getBoundingClientRect().height) + 16 + 'px'; } catch (e) {}
+}
 function resize() {
   const avail = Math.max(260, document.getElementById('bar').clientWidth - 28);
   const stacked = avail < 820;
@@ -834,6 +848,7 @@ function resize() {
   GH = stacked ? Math.min(300, Math.max(250, Math.round(avail * 0.85))) : H;
   size(map, m, W, H); size(globe, g, GW, GH);
   draw();
+  fit();
 }
 
 // Keep longitudes continuous so coastlines crossing the date line don't smear across the map.
@@ -883,18 +898,20 @@ title_col, status_col, clock_col = st.columns([2.35, 2.05, 1.5], vertical_alignm
 with title_col:
     html(f'<div class="brand">{picture_tag("logo", "brand-logo")}<div class="brand-text"><div class="title">SOLARIA-3U // MISSION CONTROL</div>'
          '<div class="subtitle">Solar flare watch from a dawn-dusk orbit</div></div></div>')
-    st.button("Welcome guide", key="show_welcome", on_click=lambda: ss.update(entered=False, briefed=True))
 with status_col, card("sun"):
     sun_status()
 with clock_col, card("clock"):
     components.html(ASSETS["clock.html"], height=94)
 
-with card("demo"):
+demo_col, guide_col = st.columns([6, 1])
+with demo_col, card("demo"):
     with st.expander("Demo controls: inject a flare or simulate a pass"):
         a, b, c = st.columns([1, 2, 2], vertical_alignment="bottom")
         inject_flare = a.toggle("Inject Flare", key="inject_flare_toggle", on_change=announce_flare)
         preset = b.selectbox("Flare Preset", PRESETS, index=5, key="sim_flare_preset")
         c.button("Simulate Adelaide Pass", use_container_width=True, on_click=simulate_pass)
+guide_col.button("Welcome guide", key="show_welcome", use_container_width=True,
+                 on_click=lambda: ss.update(entered=False, briefed=True))
 
 mission_console()
 
