@@ -352,11 +352,13 @@ def simulate_pass():
 
 
 def picture_tag(name, css="w-img"):
-    """An image from the guide_images folder, or nothing if the file isn't there."""
-    path = Path(__file__).parent / "guide_images" / f"{name}.png"
-    if not path.exists():
+    """An image from the guide_images folder (.svg preferred over .png), or nothing if neither is there."""
+    folder = Path(__file__).parent / "guide_images"
+    path = next((f for f in (folder / f"{name}.svg", folder / f"{name}.png") if f.exists()), None)
+    if path is None:
         return ""
-    tag = f'<img class="{css}" src="data:image/png;base64,{base64.b64encode(path.read_bytes()).decode()}">'
+    kind = "svg+xml" if path.suffix == ".svg" else "png"
+    tag = f'<img class="{css}" src="data:image/{kind};base64,{base64.b64encode(path.read_bytes()).decode()}">'
     if css != "w-img":
         return tag
     return f'<div class="w-scroll">{tag}</div><div class="w-hint">Swipe the picture sideways to see all of it</div>'
