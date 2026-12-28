@@ -36,9 +36,9 @@ INFO = {  # text behind each info icon
     "flux": "**X-ray flux now**\n\nHow much X-ray energy from the Sun is arriving, in watts per square metre. More means more solar activity.\n\n`6.4e-07` is short for 0.00000064.\n\nThe readings come from a real US weather satellite (NOAA GOES), standing in for our satellite's own sensor.",
     "peak": "**24 h peak**\n\nThe strongest reading in the last 24 hours, and the time it happened (UTC).",
     "count": "**High-priority flares**\n\nHow many flares in the last 3 days were serious enough to be marked HIGH. **0** means a calm few days.",
-    "chart": "**X-ray graph**\n\nThe line shows X-ray strength over time. Higher means stronger, and spikes are usually flares.\n\nEach step up the side is **10 times** stronger. The dashed lines mark where **C**, **M** and **X** class begin. The red dot is the newest reading.\n\nUse the buttons to show 6 hours, 3 days or 6 days.",
+    "chart": "**X-ray graph**\n\nThe line shows X-ray strength over time. Higher means stronger, and spikes are usually flares.\n\nEach coloured band is a flare class, and each band up is **10 times** stronger: **B** quiet, **C** moderate, **M** strong, **X** extreme. The dot marked **NOW** is the newest reading. Hover or tap to read any point.\n\nUse the buttons to show 6 hours, 3 days or 6 days.",
     "table": "**Flare list**\n\nOne row for each flare of C class or stronger in the last 3 days.\n\n**Peak**: when it was strongest. **Class** and **flux**: how strong. **Priority**: whether it matters. **Onboard AI**: what the satellite predicted from the readings just before the peak.\n\n**Downlink**: *Received* means it has been sent to the ground. *Awaiting pass* means it is stored on the satellite until it next flies near Adelaide. *In progress* means it is happening now. Downlinking is simulated.",
-    "orbit": "**Where is the satellite?**\n\nThe orbit is simulated. On the flat map, the **red dot** is the satellite now, the **blue line** is where it has been and the **yellow line** is where it is going (red during a high-priority alert).\n\nThe **white diamond** is the Adelaide ground station. Inside the **dashed ring**, the satellite can talk to Adelaide.\n\nThe globe shows the same thing centred on the satellite.\n\n**Dawn-dusk orbit**: it flies above the line between day and night, so it can see the Sun almost all the time.",
+    "orbit": "**Where is the satellite?**\n\nThe orbit is simulated. On the flat map, the **red dot** is the satellite now, the **blue line** is where it has been and the **yellow line** is where it is going (red during a high-priority alert).\n\nThe **white diamond** is the Adelaide ground station. Inside the **dashed ring**, the satellite can talk to Adelaide. The **darker area** is night and the **yellow dot** is where the Sun is overhead.\n\nThe globe shows the same thing centred on the satellite.\n\n**Dawn-dusk orbit**: it flies above the line between day and night, so it can see the Sun almost all the time.",
     "link": "**Can we talk to the satellite?**\n\n**AOS** means yes, it is in range. **LOS** means no, it is out of range.\n\n**EL** is how high it is above Adelaide's horizon in degrees (negative means below it). It needs at least 7. **km** is how far away it is.\n\n**Next pass** is when it is next in range. **Awaiting downlink** counts flares still stored on board.",
     "packet": "**Downlink packet**\n\nThe short summary the satellite would send down instead of all its raw readings. **B** means bytes, a measure of size. Smaller is quicker to send.\n\nNothing is really transmitted. This is a simulation.",
     "health": "**Is the satellite OK?**\n\nThese are made-up example values.\n\n**Batt V**: battery voltage. **Batt SoC**: how full the battery is. **Solar**: power from the solar panels. **OBC Temp**: main computer temperature. **Payload Temp**: science instrument temperature. **CPU**: how busy the computer is (IDLE is resting, AI+TX is analysing and sending). **Storage**: onboard memory, out of 2 GB.\n\nAmber means working harder than usual.",
@@ -180,35 +180,45 @@ def flux_chart(df, height=350):
     hours, step = WINDOWS[label]
     recent = df[df.time > df.time.iat[-1] - pd.Timedelta(hours=hours)]
     plot = recent.set_index("time").flux.resample(f"{step}min").max().dropna().rename_axis("UTC").reset_index(name="Flux")
-    plot["Time"] = plot.UTC.dt.strftime("%Y-%m-%d %H:%M UTC")
-    plot["Value"] = plot.Flux.map("{:.2e}".format)
-    last_t, last_f = df.time.iat[-1], float(df.flux.iat[-1])
-    injected = ss.get("inject_flare_toggle", False)
+    plot["Time"] = plot.UTC.dt.strftime("%d %b %H:%M")
+    plot["Value"] = plot.Flux.map("{:.1e} W/m²".format)
+    plot["Class"] = plot.Flux.map(classify_flux)
+    now_t, now_f = df.time.iat[-1], float(df.flux.iat[-1])
+    colour = "#ff6b6b" if ss.get("inject_flare_toggle", False) else "#f5b545"
+    # zoom the log axis to what is happening, so the line is easy to follow
+    low = 1e-8 if plot.Flux.min() < 1e-7 else 1e-7
+    high = 1e-3 if plot.Flux.max() >= 3e-5 else 1e-4
 
-    axis = dict(gridColor="#1b1e24", domainColor="#2c303a", labelColor="#9ba3b2", titleColor="#9ba3b2")
-    line = alt.Chart(plot).mark_line(color="#e07070" if injected else "#9bb0c1", strokeWidth=2).encode(
-        x=alt.X("UTC:T", title="UTC", scale=alt.Scale(type="utc"),
-                axis=alt.Axis(format="%H:%M" if label == "6 Hour" else "%b %d %H:%M", **axis)),
-        y=alt.Y("Flux:Q", scale=alt.Scale(type="log", domain=[1e-8, 1e-3]), axis=alt.Axis(
-            values=[10.0**e for e in range(-8, -2)], title="Flux (W/m²)",
-            labelExpr="'10' + ['⁻⁸','⁻⁷','⁻⁶','⁻⁵','⁻⁴','⁻³'][round(log(datum.value) / LN10) + 8]", **axis)),
-        tooltip=[alt.Tooltip("Time:N", title="UTC"), alt.Tooltip("Value:N", title="Flux (W/m²)")],
-    )
-    levels = alt.Chart(pd.DataFrame({
-        "Level": ["X-CLASS (10⁻⁴)", "M-CLASS (10⁻⁵)", "C-CLASS (10⁻⁶)"],
-        "Y": [1e-4, 1e-5, 1e-6], "Color": ["#c96a6a", "#d4a054", "#7fb08a"],
-    })).encode(y="Y:Q", color=alt.Color("Color:N", scale=None))
-    marker = alt.Chart(pd.DataFrame({"UTC": [last_t], "Flux": [last_f], "Label": [f"SAMPLE {last_t:%H:%M UTC}"]}))
+    ink = dict(domain=False, labelColor="#9ba3b2", titleColor="#9ba3b2")
+    x = alt.X("UTC:T", title="Time (UTC)", scale=alt.Scale(type="utc"), axis=alt.Axis(
+        format="%H:%M" if label == "6 Hour" else "%d %b", tickCount=6, grid=False, labelPadding=8, **ink))
+    y = alt.Y("Flux:Q", scale=alt.Scale(type="log", domain=[low, high]), axis=alt.Axis(
+        values=[10.0**e for e in range(round(math.log10(low)), round(math.log10(high)) + 1)], title="X-ray flux (W/m²)",
+        labelExpr="'10' + ['⁻⁸','⁻⁷','⁻⁶','⁻⁵','⁻⁴','⁻³'][round(log(datum.value) / LN10) + 8]", grid=False, **ink))
+    bands = pd.DataFrame(
+        [(low, 1e-6, "B  QUIET", "#6b9ac4"), (1e-6, 1e-5, "C  MODERATE", "#7fb08a"),
+         (1e-5, 1e-4, "M  STRONG", "#e0a24a"), (1e-4, 1e-3, "X  EXTREME", "#e06a6a")],
+        columns=["bottom", "top", "Label", "Color"])
+    band = alt.Chart(bands[bands.bottom < high]).encode(color=alt.Color("Color:N", scale=None))
+    hover = alt.selection_point(encodings=["x"], nearest=True, on="pointerover", empty=False)
+    marker = alt.Chart(pd.DataFrame({"UTC": [now_t], "Flux": [now_f], "Label": [f"NOW {classify_flux(now_f)}"]}))
+    fade = alt.Gradient(gradient="linear", x1=1, x2=1, y1=1, y2=0, stops=[
+        alt.GradientStop(color=colour + "00", offset=0), alt.GradientStop(color=colour + "66", offset=1)])
     chart = alt.layer(
-        line,
-        levels.mark_rule(strokeDash=[3, 3], strokeWidth=1.1),
-        levels.mark_text(align="left", dx=5, dy=-6, fontSize=11, font="monospace").encode(x=alt.value(0), text="Level:N"),
-        marker.mark_rule(strokeDash=[3, 3], strokeWidth=1.3, color="#ff4d4d").encode(x="UTC:T"),
-        marker.mark_point(size=90, filled=True, color="#ff4d4d", stroke="#fff", strokeWidth=1.5).encode(x="UTC:T", y="Flux:Q"),
-        marker.mark_text(align="right", dx=-8, dy=-11, fontSize=11, font="monospace", fontWeight="bold",
-                         color="#ff8585").encode(x="UTC:T", y="Flux:Q", text="Label:N"),
-    ).properties(height=height, background="#111317", padding={"left": 6, "right": 10, "top": 8, "bottom": 6}
-                 ).configure_view(stroke="#262a33", fill="#111317")
+        band.mark_rect(opacity=0.09).encode(y="bottom:Q", y2="top:Q"),
+        band.mark_text(align="left", baseline="top", dx=8, dy=5, fontSize=11, fontWeight="bold", font="monospace",
+                       opacity=0.85).encode(x=alt.value(0), y="top:Q", text="Label:N"),
+        alt.Chart(plot).mark_area(color=fade, line={"color": colour, "strokeWidth": 2.2}).encode(x=x, y=y, y2=alt.datum(low)),
+        alt.Chart(plot).mark_rule(color="#cbd3e0").encode(  # hover or tap to read any point
+            x="UTC:T", opacity=alt.condition(hover, alt.value(0.6), alt.value(0)),
+            tooltip=[alt.Tooltip("Time:N", title="UTC"), alt.Tooltip("Class:N"), alt.Tooltip("Value:N", title="Flux")],
+        ).add_params(hover),
+        marker.mark_point(size=340, filled=True, color=colour, opacity=0.25).encode(x="UTC:T", y="Flux:Q"),
+        marker.mark_point(size=90, filled=True, color=colour, stroke="#fff", strokeWidth=1.5, opacity=1).encode(x="UTC:T", y="Flux:Q"),
+        marker.mark_text(align="right", dx=-2, dy=-18, fontSize=12, fontWeight="bold", font="monospace",
+                         color="#fff").encode(x="UTC:T", y="Flux:Q", text="Label:N"),
+    ).properties(height=height + 10, background="#12151d", padding={"left": 8, "right": 14, "top": 10, "bottom": 6}
+                 ).configure_view(strokeWidth=0)
     st.altair_chart(chart, use_container_width=True, theme=None)
 
 
@@ -382,7 +392,7 @@ WELCOME_STEPS = [  # (title, picture, text). other names are PNG files in the gu
      "Look here first. The big code is how strong the Sun's X-rays are right now, from <b>B</b> (weakest) through <b>C</b> "
      "and <b>M</b> to <b>X</b> (strongest). Beside it is the verdict: <b>Routine</b> or <b>High priority</b>."),
     ("The X-ray graph", "graph",
-     "X-ray strength over time. Spikes are usually flares. The dashed lines show where <b>C</b>, <b>M</b> and <b>X</b> class begin. This one is live, so try the buttons."),
+     "X-ray strength over time. Spikes are usually flares. The coloured bands show the flare classes: <b>B</b>, <b>C</b>, <b>M</b> and <b>X</b>. This one is live, so try the buttons."),
     ("The flare list", "flare_list",
      "Each flare of C class or stronger from the last 3 days, what the onboard AI made of it and whether it has reached the ground."),
     ("Orbit and extras", "orbit",
@@ -614,9 +624,9 @@ div[data-testid="stVegaLiteChart"], div[data-testid="stArrowVegaLiteChart"], div
 /* Even spacing; the map frame hugs its content (these heights are a fallback for the script in it) */
 .ops-section-hdr { margin-top: 8px; }
 .st-key-card_orbit div:has(iframe) { height: auto !important; min-height: 0 !important; }
-.st-key-card_orbit iframe { height: calc(min(410px, (100vw - 170px) * .32) + 82px); }
-@media (max-width: 959px) { .st-key-card_orbit iframe { height: 650px; } }
-@media (max-width: 640px) { .st-key-card_orbit iframe { height: 560px; } }
+.st-key-card_orbit iframe { height: calc(min(410px, (100vw - 170px) * .32) + 108px); }
+@media (max-width: 959px) { .st-key-card_orbit iframe { height: 690px; } }
+@media (max-width: 640px) { .st-key-card_orbit iframe { height: 610px; } }
 """,
 "sun.html": r"""
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
@@ -716,11 +726,21 @@ div[data-testid="stVegaLiteChart"], div[data-testid="stArrowVegaLiteChart"], div
   #bar { box-sizing:border-box; width:100%; background:#0d1218; border:1px solid #262a33; border-radius:14px; padding:10px 12px; font-family:'JetBrains Mono',Consolas,monospace; color:#cfd4dc; }
   #hdr { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; font-size:11.5px; padding-bottom:8px; margin-bottom:10px; border-bottom:1px solid #1e242e; font-variant-numeric:tabular-nums; }
   #split { display:flex; gap:14px; align-items:center; }
-  canvas { display:block; border:1px solid #1d242e; }
+  canvas { display:block; border:1px solid #1d242e; border-radius:10px; }
+  #legend { display:flex; flex-wrap:wrap; justify-content:center; gap:4px 18px; margin-top:9px; font-size:11px; color:#aab2c0; }
+  #legend i { display:inline-block; width:16px; height:3px; margin-right:6px; vertical-align:middle; }
 </style>
 <div id="bar">
   <div id="hdr"><span id="sub">SOLARIA-3U</span><span id="pass">RSOC ADL</span></div>
   <div id="split"><canvas id="map"></canvas><canvas id="globe"></canvas></div>
+  <div id="legend">
+    <span><i style="background:#ff4d4d;width:9px;height:9px;border-radius:50%"></i>Satellite</span>
+    <span><i style="background:repeating-linear-gradient(90deg,#78cdeb 0 4px,transparent 4px 7px)"></i>Past orbit</span>
+    <span><i style="background:#ffd652"></i>Next orbit</span>
+    <span><i style="background:#eceff4;width:8px;height:8px;transform:rotate(45deg)"></i>Adelaide</span>
+    <span><i style="background:#ffc53d;width:9px;height:9px;border-radius:50%"></i>Sun overhead</span>
+    <span><i style="background:#050a12;border:1px solid #3a4558;width:12px;height:9px"></i>Night</span>
+  </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
 <script>
@@ -782,50 +802,97 @@ function footprint() {
   m.setLineDash([3, 3]); stroke(m, 'rgba(190,208,224,0.62)', 1.2); m.setLineDash([]);
 }
 
+// Where the Sun is overhead (same mean-Sun model as the orbit)
+function sun(now) {
+  const d = (now - 946728000) / 86400, L = 280.460 + 0.9856474 * d, gmst = 280.46061837 + 360.98564736629 * d;
+  return { lat: Math.asin(0.3978 * Math.sin(L * RAD)) / RAD, lon: ((L - gmst) % 360 + 540) % 360 - 180 };
+}
+function graticule(ctx, point) {
+  const line = pts => { path(ctx, pts, 1e6); stroke(ctx, 'rgba(160,190,220,0.10)', 1); };
+  for (let lon = -180; lon < 180; lon += 30) line(Array.from({ length: 37 }, (_, i) => point(i * 5 - 90, lon)));
+  for (let lat = -60; lat <= 60; lat += 30) line(Array.from({ length: 73 }, (_, i) => point(lat, i * 5 - 180)));
+}
+function label(ctx, text, x, y) {
+  ctx.font = "600 11px 'JetBrains Mono',Consolas,monospace";
+  const width = ctx.measureText(text).width;
+  if (x + width > (ctx === m ? W : GW) - 4) x -= width + 22;
+  ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(5,10,18,0.9)'; ctx.strokeText(text, x, y);
+  ctx.fillStyle = '#eef2f8'; ctx.fillText(text, x, y);
+}
+
 function draw() {
-  const now = Date.now() / 1000, cur = sat(now);
-  // 2D map
-  m.fillStyle = '#0d1520'; m.fillRect(0, 0, W, H);
+  const now = Date.now() / 1000, cur = sat(now), s = sun(now);
+  // flat map: sea, grid, land, night, orbit, markers
+  const sea = m.createLinearGradient(0, 0, 0, H);
+  sea.addColorStop(0, '#112844'); sea.addColorStop(1, '#0b1a30');
+  m.fillStyle = sea; m.fillRect(0, 0, W, H);
+  graticule(m, (lat, lon) => [X(lon), Y(lat)]);
   for (const ring of rings) {
     for (const shift of ring.some(p => Math.abs(p[0]) > 180) ? [-360, 0, 360] : [0]) {
       path(m, ring.map(([lon, lat]) => [X(lon + shift), Y(lat)]), W * 0.5);
-      m.fillStyle = 'rgba(72,98,86,0.48)'; m.fill(); stroke(m, 'rgba(205,224,214,0.82)', 1.15);
+      m.fillStyle = '#35584f'; m.fill(); stroke(m, 'rgba(180,215,200,0.35)', 0.8);
     }
   }
-  for (const [from, to, colour] of [[-period, 0, BEHIND], [0, period, AHEAD]]) {
-    path(m, track(now, from, to, p => [X(p.lon), Y(p.lat)]), W * 0.45); stroke(m, colour, 1.55);
+  const tan = Math.tan((s.lat || 0.01) * RAD), night = [];
+  for (let lon = -180; lon <= 180; lon += 3) night.push([X(lon), Y(Math.atan(-Math.cos((lon - s.lon) * RAD) / tan) / RAD)]);
+  night.push([W, Y(s.lat > 0 ? -90 : 90)], [0, Y(s.lat > 0 ? -90 : 90)]);
+  path(m, night, 1e6); m.fillStyle = 'rgba(2,6,16,0.48)'; m.fill();
+  for (const [from, to, colour, dash] of [[-period, 0, BEHIND, [5, 5]], [0, period, AHEAD, []]]) {
+    m.setLineDash(dash);
+    path(m, track(now, from, to, p => [X(p.lon), Y(p.lat)]), W * 0.45); stroke(m, colour, dash.length ? 1.4 : 2.2);
   }
+  m.setLineDash([]);
   footprint();
+  circle(m, X(s.lon), Y(s.lat), 10); m.fillStyle = 'rgba(255,197,61,0.25)'; m.fill();
+  circle(m, X(s.lon), Y(s.lat), 5); m.fillStyle = '#ffc53d'; m.fill();
   station(m, X(C.gsLon), Y(C.gsLat), 5.5);
+  label(m, 'Adelaide', X(C.gsLon) + 10, Y(C.gsLat) - 6);
   marker(m, X(cur.lon), Y(cur.lat));
+  label(m, 'SOLARIA-3U', X(cur.lon) + 12, Y(cur.lat) + 4);
 
-  // Globe, centred on the satellite
-  const cx = GW / 2, cy = GH / 2, r = Math.max(48, Math.min(GW, GH) * 0.42);
+  // globe, centred on the satellite
+  const cx = GW / 2, cy = GH / 2, r = Math.max(48, Math.min(GW, GH) * 0.43);
   const project = (lat, lon, radius) => {
     const a = lat * RAD, b = cur.lat * RAD, d = (lon - cur.lon) * RAD;
     if (Math.sin(b) * Math.sin(a) + Math.cos(b) * Math.cos(a) * Math.cos(d) <= -0.02) return null;
     return [cx + radius * Math.cos(a) * Math.sin(d), cy - radius * (Math.cos(b) * Math.sin(a) - Math.sin(b) * Math.cos(a) * Math.cos(d))];
   };
-  g.fillStyle = '#0c1118'; g.fillRect(0, 0, GW, GH);
-  const grad = g.createRadialGradient(cx - r * 0.32, cy - r * 0.32, r * 0.08, cx, cy, r);
-  grad.addColorStop(0, '#1b2b3d'); grad.addColorStop(0.75, '#0f1926'); grad.addColorStop(1, '#080d14');
-  circle(g, cx, cy, r); g.fillStyle = grad; g.fill(); stroke(g, 'rgba(145,175,200,0.42)', 1.2);
+  g.fillStyle = '#0a101b'; g.fillRect(0, 0, GW, GH);
+  circle(g, cx, cy, r + 5); g.fillStyle = 'rgba(90,170,230,0.14)'; g.fill();   // atmosphere
+  const grad = g.createRadialGradient(cx - r * 0.3, cy - r * 0.3, r * 0.1, cx, cy, r);
+  grad.addColorStop(0, '#2a5580'); grad.addColorStop(1, '#10233c');
+  circle(g, cx, cy, r); g.fillStyle = grad; g.fill(); stroke(g, 'rgba(150,200,240,0.5)', 1.2);
   g.save(); circle(g, cx, cy, r); g.clip();
+  graticule(g, (lat, lon) => project(lat, lon, r));
   for (const ring of rings) {
-    path(g, ring.map(([lon, lat]) => project(lat, lon, r)), r * 0.28); stroke(g, 'rgba(205,224,214,0.8)', 1.1);
+    path(g, ring.map(([lon, lat]) => project(lat, lon, r)), r * 0.28); stroke(g, 'rgba(190,225,205,0.75)', 1);
   }
+  // shade the half facing away from the Sun
+  const a = s.lat * RAD, b = cur.lat * RAD, d = (s.lon - cur.lon) * RAD;
+  const sx = Math.cos(a) * Math.sin(d), sy = Math.cos(b) * Math.sin(a) - Math.sin(b) * Math.cos(a) * Math.cos(d);
+  const sz = Math.sin(b) * Math.sin(a) + Math.cos(b) * Math.cos(a) * Math.cos(d), len = Math.hypot(sx, sy) || 1;
+  const u = [-sy / len, sx / len];
+  let v = [-sz * u[1], sz * u[0], sx * u[1] - sy * u[0]];
+  if (v[2] < 0) v = v.map(c => -c);
+  const back = Math.atan2(-sy, -sx), shade = [];
+  for (let i = 0; i <= 40; i++) { const t = i / 40 * Math.PI; shade.push([u[0] * Math.cos(t) + v[0] * Math.sin(t), u[1] * Math.cos(t) + v[1] * Math.sin(t)]); }
+  for (let i = 0; i <= 40; i++) { const t = back + Math.PI / 2 - i / 40 * Math.PI; shade.push([Math.cos(t), Math.sin(t)]); }
+  path(g, shade.map(([x, y]) => [cx + r * x, cy - r * y]), 1e6); g.fillStyle = 'rgba(2,6,16,0.5)'; g.fill();
   g.restore();
-  for (const [from, to, colour] of [[-1500, 0, BEHIND], [0, 1500, AHEAD]]) {
-    path(g, track(now, from, to, p => project(p.lat, p.lon, r * 1.05)), r * 0.45); stroke(g, colour, 1.6);
+  for (const [from, to, colour, dash] of [[-1500, 0, BEHIND, [5, 5]], [0, 1500, AHEAD, []]]) {
+    g.setLineDash(dash);
+    path(g, track(now, from, to, p => project(p.lat, p.lon, r * 1.05)), r * 0.45); stroke(g, colour, dash.length ? 1.5 : 2.4);
   }
+  g.setLineDash([]);
   const gs = project(C.gsLat, C.gsLon, r);
-  if (gs) station(g, ...gs, 4.5);
+  if (gs) { station(g, ...gs, 4.5); label(g, 'Adelaide', gs[0] + 9, gs[1] - 6); }
   marker(g, cx, cy);
+  label(g, 'SOLARIA-3U', cx + 12, cy + 4);
 
-  const aos = cur.el >= C.minEl, signed = v => (v >= 0 ? '+' : '') + v.toFixed(1) + '°';
-  document.getElementById('sub').textContent = `SOLARIA-3U // ${signed(cur.lat)}, ${signed(cur.lon)} // 550 km Dawn-Dusk J2 SSO`;
+  const aos = cur.el >= C.minEl, signed = n => (n >= 0 ? '+' : '') + n.toFixed(1) + '°';
+  document.getElementById('sub').textContent = `SOLARIA-3U is over ${signed(cur.lat)}, ${signed(cur.lon)}`;
   const pass = document.getElementById('pass');
-  pass.textContent = `RSOC ADL // ${aos ? 'AOS' : C.forceDl ? 'SIM RX' : 'LOS'} | EL ${signed(cur.el)} (${cur.slant.toFixed(0)} km)`;
+  pass.textContent = `Adelaide: ${aos ? 'IN RANGE' : C.forceDl ? 'SIMULATED CONTACT' : 'OUT OF RANGE'} | EL ${signed(cur.el)} | ${cur.slant.toFixed(0)} km away`;
   pass.style.color = aos || C.forceDl ? '#7fb08a' : '#cfd4dc';
 }
 
