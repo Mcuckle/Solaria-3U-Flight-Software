@@ -21,6 +21,8 @@ from sklearn.ensemble import RandomForestClassifier
 R_EARTH_KM, SMA_KM = 6378.137, 6378.137 + 550.0
 INC_DEG, MU, J2 = 97.6, 398600.4418, 1.08263e-3
 MIN_ELEV_DEG = 7.0
+FLAT = 1 / 298.257223563  # WGS84 flattening of the Earth
+LAUNCH = pd.Timestamp("2026-10-01T00:00:00Z").timestamp()  # "launch day": the orbit starts here
 GS_LAT, GS_LON, GS_ALT_KM = -34.9203, 138.6086, 0.05
 GOES_URL = "https://services.swpc.noaa.gov/json/goes/primary/xrays-7-day.json"
 PRESETS = ["C2.5", "C7.0", "M1.8", "M5.4", "X1.5", "X4.2", "X8.5"]
@@ -29,6 +31,7 @@ AI_LABELS = ("MINOR (B/C)", "MAJOR (M/X)")
 WINDOWS = {"6 Hour": (6, 1), "3 Day": (72, 3), "6 Day": (144, 6)}  # hours, bin minutes
 
 INFO = {  # text behind each info icon
+    "passes": "**Upcoming passes**\n\nWhen the satellite will next fly over Adelaide. **AOS** is when contact starts and **LOS** when it ends. **Peak elevation** is how high it climbs above the horizon. Higher passes give a better link.",
     "sun": "**The Sun and our next contact**\n\nThe Sun icon changes colour and pulses faster as the Sun gets more active. The **B C M X** meter shows the current level. **Click the Sun** for a space fact.\n\n**Next Adelaide pass** counts down to when the satellite is next in range to send its data to the ground station. The orbit and ground station are simulated.",
     "clock": "**Clock**\n\n**UTC** is the standard world time that mission control uses. Under it is **Adelaide** local time, where our ground station is.\n\n**POLL** counts down to the next data update, about once a minute.",
     "demo": "**Demo controls**\n\nFor trying things out.\n\n**Inject Flare** adds a pretend solar flare so you can see how the dashboard reacts. It is not real data. **Flare Preset** sets how big it is. Switch it off to go back to real readings.\n\n**Simulate Adelaide Pass** pretends the satellite is overhead now, so it sends down its stored results.",
@@ -38,7 +41,7 @@ INFO = {  # text behind each info icon
     "count": "**High-priority flares**\n\nHow many flares in the last 3 days were serious enough to be marked HIGH. **0** means a calm few days.",
     "chart": "**X-ray graph**\n\nThe line shows X-ray strength over time. Higher means stronger, and spikes are usually flares.\n\nEach coloured band is a flare class, and each band up is **10 times** stronger: **B** quiet, **C** moderate, **M** strong, **X** extreme. The dot marked **NOW** is the newest reading. Hover or tap to read any point.\n\nUse the buttons to show 6 hours, 3 days or 6 days.",
     "table": "**Flare list**\n\nOne row for each flare of C class or stronger in the last 3 days.\n\n**Peak**: when it was strongest. **Class** and **flux**: how strong. **Priority**: whether it matters. **Onboard AI**: what the satellite predicted from the readings just before the peak.\n\n**Downlink**: *Received* means it has been sent to the ground. *Awaiting pass* means it is stored on the satellite until it next flies near Adelaide. *In progress* means it is happening now. Downlinking is simulated.",
-    "orbit": "**Where is the satellite?**\n\nThe orbit is simulated. On the flat map, the **red dot** is the satellite now, the **blue line** is where it has been and the **yellow line** is where it is going (red during a high-priority alert).\n\nThe **white diamond** is the Adelaide ground station. Inside the **dashed ring**, the satellite can talk to Adelaide. The **darker area** is night and the **yellow dot** is where the Sun is overhead.\n\nThe globe shows the same thing centred on the satellite.\n\n**Dawn-dusk orbit**: it flies above the line between day and night, so it can see the Sun almost all the time.",
+    "orbit": "**Where is the satellite?**\n\nThe satellite is not real, but it moves like one: its position comes from the real clock, so it keeps flying while the page is closed. It heads south on one side of the Earth and north on the other, and each 96 minute orbit passes about 24° further west.\n\nOn the flat map, the **red dot** is the satellite now, the **blue line** is where it has been and the **yellow line** is where it is going (red during a high-priority alert).\n\nThe **white diamond** is the Adelaide ground station. Inside the **dashed ring**, the satellite can talk to Adelaide. The **darker area** is night and the **yellow dot** is where the Sun is overhead.\n\nThe globe shows the same thing centred on the satellite.\n\n**Dawn-dusk orbit**: it flies above the line between day and night, so it can see the Sun almost all the time.",
     "link": "**Can we talk to the satellite?**\n\n**AOS** means yes, it is in range. **LOS** means no, it is out of range.\n\n**EL** is how high it is above Adelaide's horizon in degrees (negative means below it). It needs at least 7. **km** is how far away it is.\n\n**Next pass** is when it is next in range. **Awaiting downlink** counts flares still stored on board.",
     "packet": "**Downlink packet**\n\nThe short summary the satellite would send down instead of all its raw readings. **B** means bytes, a measure of size. Smaller is quicker to send.\n\nNothing is really transmitted. This is a simulation.",
     "health": "**Is the satellite OK?**\n\nThese are made-up example values.\n\n**Batt V**: battery voltage. **Batt SoC**: how full the battery is. **Solar**: power from the solar panels. **OBC Temp**: main computer temperature. **Payload Temp**: science instrument temperature. **CPU**: how busy the computer is (IDLE is resting, AI+TX is analysing and sending). **Storage**: onboard memory, out of 2 GB.\n\nAmber means working harder than usual.",
@@ -115,25 +118,102 @@ def inject_ramp(df, preset):
     return df
 
 
-def adelaide_look(epoch_s):
-    """Elevation (deg) and slant range (km) from Adelaide, for one time or an array of times."""
+# ---------- Orbit: one model drives the map, the pass predictions and the spacecraft health ----------
+# Position comes from the real clock and a fixed launch time, so it carries on while the page is closed.
+# Includes Earth's equatorial bulge (J2) and the WGS84 Earth shape. Atmospheric drag is not modelled.
+def orbit_rates():
+    """How fast the satellite travels round the orbit, and how fast the orbit plane turns (rad/s)."""
     inc = math.radians(INC_DEG)
-    t = np.asarray(epoch_s, dtype=float) - 946728000.0  # seconds since J2000
-    days = t / 86400.0
-    # Dawn-dusk SSO: RAAN follows the mean Sun (this IS the J2 precession). Minus GMST gives ECEF.
-    node = np.radians(280.460 + 0.9856474 * days + 90.0 - (280.46061837 + 360.98564736629 * days))
     n = math.sqrt(MU / SMA_KM**3)
-    u = n * (1 + 1.5 * J2 * (R_EARTH_KM / SMA_KM) ** 2 * (3 - 4 * math.sin(inc) ** 2)) * t
-    sat = SMA_KM * np.stack([
+    k = 1.5 * J2 * (R_EARTH_KM / SMA_KM) ** 2
+    return n * (1 + k * (3 - 4 * math.sin(inc) ** 2)), -n * k * math.cos(inc)
+
+
+def sun_position(epoch_s):
+    """Sun right ascension and declination (rad) and mean longitude (deg), Astronomical Almanac method."""
+    days = (np.asarray(epoch_s, dtype=float) - 946728000.0) / 86400.0
+    mean_lon = 280.460 + 0.9856474 * days
+    anomaly = np.radians(357.528 + 0.9856003 * days)
+    lon = np.radians(mean_lon + 1.915 * np.sin(anomaly) + 0.020 * np.sin(2 * anomaly))
+    tilt = math.radians(23.439)
+    return np.arctan2(math.cos(tilt) * np.sin(lon), np.cos(lon)), np.arcsin(math.sin(tilt) * np.sin(lon)), mean_lon
+
+
+def greenwich(epoch_s):
+    """How far the Earth has turned (Greenwich sidereal angle, rad)."""
+    days = (np.asarray(epoch_s, dtype=float) - 946728000.0) / 86400.0
+    return np.radians((280.46061837 + 360.98564736629 * days) % 360.0)
+
+
+def orbit(epoch_s):
+    """Earth-fixed position (km) and whether it is in Earth's shadow, for one time or many."""
+    t = np.asarray(epoch_s, dtype=float)
+    inc = math.radians(INC_DEG)
+    along_rate, node_rate = orbit_rates()
+    u = along_rate * (t - LAUNCH)
+    # launched into a dawn-dusk orbit: crosses the equator northbound at 18:00 local time
+    node = math.radians(sun_position(LAUNCH)[2] + 90.0) + node_rate * (t - LAUNCH)
+    pos = SMA_KM * np.stack([
         np.cos(node) * np.cos(u) - np.sin(node) * np.sin(u) * math.cos(inc),
         np.sin(node) * np.cos(u) + np.cos(node) * np.sin(u) * math.cos(inc),
         np.sin(u) * math.sin(inc),
     ], axis=-1)
+    ra, dec, _ = sun_position(t)
+    sun = np.stack([np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)], axis=-1)
+    toward_sun = np.expand_dims((pos * sun).sum(axis=-1), -1)
+    eclipse = (toward_sun[..., 0] < 0) & (np.linalg.norm(pos - toward_sun * sun, axis=-1) < R_EARTH_KM)
+    g = greenwich(t)
+    x, y, z = pos[..., 0], pos[..., 1], pos[..., 2]
+    return np.stack([np.cos(g) * x + np.sin(g) * y, -np.sin(g) * x + np.cos(g) * y, z], axis=-1), eclipse
+
+
+def geodetic(pos):
+    """Latitude, longitude (deg) and height (km) above the WGS84 Earth (Bowring's method)."""
+    e2, b = FLAT * (2 - FLAT), R_EARTH_KM * (1 - FLAT)
+    x, y, z = pos[..., 0], pos[..., 1], pos[..., 2]
+    p = np.hypot(x, y)
+    th = np.arctan2(z * R_EARTH_KM, p * b)
+    lat = np.arctan2(z + e2 / (1 - e2) * b * np.sin(th) ** 3, p - e2 * R_EARTH_KM * np.cos(th) ** 3)
+    height = p / np.cos(lat) - R_EARTH_KM / np.sqrt(1 - e2 * np.sin(lat) ** 2)
+    return np.degrees(lat), np.degrees(np.arctan2(y, x)), height
+
+
+def adelaide_look(epoch_s):
+    """Elevation (deg) and distance (km) from the Adelaide station, for one time or many."""
     lat, lon = math.radians(GS_LAT), math.radians(GS_LON)
-    zenith = np.array([math.cos(lat) * math.cos(lon), math.cos(lat) * math.sin(lon), math.sin(lat)])
-    rel = sat - (R_EARTH_KM + GS_ALT_KM) * zenith
-    slant = np.linalg.norm(rel, axis=-1)
-    return np.degrees(np.arcsin(rel @ zenith / slant)), slant
+    e2 = FLAT * (2 - FLAT)
+    radius = R_EARTH_KM / math.sqrt(1 - e2 * math.sin(lat) ** 2)
+    up = np.array([math.cos(lat) * math.cos(lon), math.cos(lat) * math.sin(lon), math.sin(lat)])
+    station = (radius + GS_ALT_KM) * up
+    station[2] = (radius * (1 - e2) + GS_ALT_KM) * math.sin(lat)
+    rel = orbit(epoch_s)[0] - station
+    distance = np.linalg.norm(rel, axis=-1)
+    return np.degrees(np.arcsin(rel @ up / distance)), distance
+
+
+def next_passes(start_s, count=5):
+    """Upcoming passes over Adelaide as (start, end, highest elevation)."""
+    times = start_s + np.arange(-900, 4 * 86400, 10.0)
+    elev = adelaide_look(times)[0]
+    change = np.diff(np.concatenate(([0], (elev >= MIN_ELEV_DEG).astype(int), [0])))
+    passes = [(times[a], times[b - 1], float(elev[a:b].max()))
+              for a, b in zip(np.flatnonzero(change == 1), np.flatnonzero(change == -1))]
+    return [item for item in passes if item[1] >= start_s][:count]
+
+
+def map_data(t):
+    """Positions every 30 s around now, so the map only has to draw them. Rebuilt each half hour."""
+    start = t - t % 1800 - 6000
+    times = start + 30.0 * np.arange(601)
+    pos, eclipse = orbit(times)
+    lat, lon, height = geodetic(pos)
+    elev, distance = adelaide_look(times)
+    ra, dec, _ = sun_position(start)
+    period = 2 * math.pi / orbit_rates()[0]
+    return dict(start=start, step=30, period=period, lap0=(start - LAUNCH) / period,
+                lat=np.round(lat, 2).tolist(), lon=np.round(lon, 2).tolist(), alt=np.round(height, 1).tolist(),
+                el=np.round(elev, 1).tolist(), range=np.round(distance).tolist(), eclipse=eclipse.astype(int).tolist(),
+                sunLat=float(np.degrees(dec)), sunLon=float((np.degrees(ra - greenwich(start)) + 180) % 360 - 180))
 
 
 def verdict(flux, ai_major):
@@ -273,8 +353,9 @@ def detail_tabs(data, status, t, flux, sampled, ai_state, priority):
     # 4. Everything else, one click away
     orbit_tab, link_tab, health_tab = st.tabs(["Orbit", "Ground station link", "Spacecraft health"])
     with link_tab:
-        next_pass = find_pass(t, 60)
-        next_text = "In progress" if in_aos else f"{pd.to_datetime(next_pass, unit='s'):%d %b %H:%M}" if next_pass else "None in 48 h"
+        passes = next_passes(t)
+        later = [item for item in passes if item[0] > t]
+        next_text = "In progress" if in_aos else f"{pd.to_datetime(later[0][0], unit='s'):%d %b %H:%M}" if later else "None in 4 days"
         waiting = int((status == "Awaiting pass").sum())
         with card("link"):
             strip([
@@ -282,6 +363,14 @@ def detail_tabs(data, status, t, flux, sampled, ai_state, priority):
                 ("Next pass (UTC)", next_text, ""),
                 ("Flares awaiting downlink", waiting, "st-warn" if waiting else "st-nom"),
             ])
+        with card("passes"):
+            section("Upcoming Adelaide passes")
+            utc = lambda seconds: pd.Timestamp(seconds, unit="s", tz="UTC")
+            st.dataframe(pd.DataFrame([{
+                "AOS (UTC)": f"{utc(rise):%d %b %H:%M:%S}", "LOS (UTC)": f"{utc(fall):%H:%M:%S}",
+                "Adelaide time": f"{utc(rise).tz_convert('Australia/Adelaide'):%a %H:%M}",
+                "Peak elevation": f"{top:.0f}°", "Minutes": f"{(fall - rise) / 60:.1f}",
+            } for rise, fall, top in passes]), use_container_width=True, hide_index=True)
         packet = dict(mission_id="SOLARIA-3U", sample_utc=f"{sampled:%Y-%m-%dT%H:%MZ}", flare_class=flare_class,
                       flux_w_m2=f"{flux:.3e}", onboard_ai=ai_state, priority=priority)
         raw = data.tail(360)[["time", "flux"]].to_json(orient="records", date_format="iso")
@@ -292,12 +381,13 @@ def detail_tabs(data, status, t, flux, sampled, ai_state, priority):
     with health_tab:
         busy = inject_flare and high
         load = "st-warn" if busy else "st-nom"
+        eclipse = bool(orbit(t)[1])
         with card("health"):
-            st.caption("Simulated values, not live hardware.")
+            st.caption("Simulated values. Solar power drops to zero while the satellite is in Earth's shadow.")
             strip([
                 ("Batt V", "7.94 V" if busy else "8.22 V", load),
                 ("Batt SoC", "89%" if busy else "94%", "st-nom"),
-                ("Solar", "11.4 W", ""),
+                ("Solar", "0.0 W" if eclipse else "11.4 W", "st-warn" if eclipse else ""),
                 ("OBC Temp", "31.2 °C" if busy else "24.6 °C", ""),
                 ("Payload Temp", "23.4 °C" if busy else "19.1 °C", ""),
                 ("CPU", "68% (AI+TX)" if busy else "14% (IDLE)", load),
@@ -306,8 +396,8 @@ def detail_tabs(data, status, t, flux, sampled, ai_state, priority):
     with orbit_tab:
         with card("orbit"):
             section("Ground track and globe")
-            config = dict(re=R_EARTH_KM, a=SMA_KM, inc=INC_DEG, mu=MU, j2=J2, minEl=MIN_ELEV_DEG, gsLat=GS_LAT,
-                          gsLon=GS_LON, gsAlt=GS_ALT_KM, alert=high, forceDl=t - ss.sim_pass_at < 60)
+            config = dict(map_data(t), re=R_EARTH_KM, a=SMA_KM, minEl=MIN_ELEV_DEG, gsLat=GS_LAT, gsLon=GS_LON,
+                          alert=high, forceDl=t - ss.sim_pass_at < 60)
             components.html(ASSETS["geo.html"].replace("__CONFIG__", json.dumps(config)), height=640)
 
 
@@ -745,26 +835,18 @@ div[data-testid="stVegaLiteChart"], div[data-testid="stArrowVegaLiteChart"], div
 <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
 <script>
 const C = __CONFIG__;
-const RAD = Math.PI / 180, inc = C.inc * RAD;
-const uDot = Math.sqrt(C.mu / C.a ** 3) * (1 + 1.5 * C.j2 * (C.re / C.a) ** 2 * (3 - 4 * Math.sin(inc) ** 2));
-const period = 2 * Math.PI / uDot;
-const zenith = [Math.cos(C.gsLat * RAD) * Math.cos(C.gsLon * RAD), Math.cos(C.gsLat * RAD) * Math.sin(C.gsLon * RAD), Math.sin(C.gsLat * RAD)];
+const RAD = Math.PI / 180, period = C.period;
 const BEHIND = 'rgba(120,205,235,0.76)', AHEAD = C.alert ? 'rgba(255,95,95,0.9)' : 'rgba(255,214,82,0.9)';
 const map = document.getElementById('map'), globe = document.getElementById('globe');
 const m = map.getContext('2d'), g = globe.getContext('2d');
 let W, H, GW, GH, rings = [];
 
-// Mirrors adelaide_look() in the Python file
-function sat(epoch) {
-  const t = epoch - 946728000, d = t / 86400, u = uDot * t;
-  const node = (280.460 + 0.9856474 * d + 90 - (280.46061837 + 360.98564736629 * d)) * RAD;
-  const x = C.a * (Math.cos(node) * Math.cos(u) - Math.sin(node) * Math.sin(u) * Math.cos(inc));
-  const y = C.a * (Math.sin(node) * Math.cos(u) + Math.cos(node) * Math.sin(u) * Math.cos(inc));
-  const z = C.a * Math.sin(u) * Math.sin(inc);
-  const rel = [x, y, z].map((v, i) => v - (C.re + C.gsAlt) * zenith[i]);
-  const slant = Math.hypot(...rel);
-  const el = Math.asin(rel.reduce((s, v, i) => s + v * zenith[i], 0) / slant) / RAD;
-  return { lat: Math.atan2(z, Math.hypot(x, y)) / RAD, lon: Math.atan2(y, x) / RAD, el, slant };
+// Satellite state at a moment, interpolated between the 30 s samples calculated in Python
+function at(time) {
+  const f = Math.min(Math.max((time - C.start) / C.step, 0), C.lat.length - 1.001), i = Math.floor(f), w = f - i;
+  const mix = list => list[i] + (list[i + 1] - list[i]) * w;
+  const turn = ((C.lon[i + 1] - C.lon[i] + 540) % 360) - 180;
+  return { lat: mix(C.lat), lon: ((C.lon[i] + turn * w + 540) % 360) - 180, alt: mix(C.alt), el: mix(C.el), slant: mix(C.range), eclipse: C.eclipse[i] };
 }
 const X = lon => (lon + 180) / 360 * W, Y = lat => (90 - lat) / 180 * H;
 
@@ -788,7 +870,7 @@ function marker(ctx, x, y) {
 }
 function track(now, from, to, point) {
   const pts = [];
-  for (let dt = from; dt <= to; dt += 30) pts.push(point(sat(now + dt)));
+  for (let dt = from; dt <= to; dt += 30) pts.push(point(at(now + dt)));
   return pts;
 }
 function footprint() {
@@ -802,11 +884,6 @@ function footprint() {
   m.setLineDash([3, 3]); stroke(m, 'rgba(190,208,224,0.62)', 1.2); m.setLineDash([]);
 }
 
-// Where the Sun is overhead (same mean-Sun model as the orbit)
-function sun(now) {
-  const d = (now - 946728000) / 86400, L = 280.460 + 0.9856474 * d, gmst = 280.46061837 + 360.98564736629 * d;
-  return { lat: Math.asin(0.3978 * Math.sin(L * RAD)) / RAD, lon: ((L - gmst) % 360 + 540) % 360 - 180 };
-}
 function graticule(ctx, point) {
   const line = pts => { path(ctx, pts, 1e6); stroke(ctx, 'rgba(160,190,220,0.10)', 1); };
   for (let lon = -180; lon < 180; lon += 30) line(Array.from({ length: 37 }, (_, i) => point(i * 5 - 90, lon)));
@@ -821,7 +898,8 @@ function label(ctx, text, x, y) {
 }
 
 function draw() {
-  const now = Date.now() / 1000, cur = sat(now), s = sun(now);
+  const now = Date.now() / 1000, cur = at(now);
+  const s = { lat: C.sunLat, lon: ((C.sunLon - (now - C.start) / 240) % 360 + 540) % 360 - 180 };  // Earth turns 1° every 4 min
   // flat map: sea, grid, land, night, orbit, markers
   const sea = m.createLinearGradient(0, 0, 0, H);
   sea.addColorStop(0, '#112844'); sea.addColorStop(1, '#0b1a30');
@@ -890,7 +968,7 @@ function draw() {
   label(g, 'SOLARIA-3U', cx + 12, cy + 4);
 
   const aos = cur.el >= C.minEl, signed = n => (n >= 0 ? '+' : '') + n.toFixed(1) + '°';
-  document.getElementById('sub').textContent = `SOLARIA-3U is over ${signed(cur.lat)}, ${signed(cur.lon)}`;
+  document.getElementById('sub').textContent = `Orbit ${Math.floor(C.lap0 + (now - C.start) / period) + 1} | ${cur.alt.toFixed(0)} km up at 7.6 km/s | ${cur.eclipse ? 'in Earth’s shadow' : 'in sunlight'} | over ${signed(cur.lat)}, ${signed(cur.lon)}`;
   const pass = document.getElementById('pass');
   pass.textContent = `Adelaide: ${aos ? 'IN RANGE' : C.forceDl ? 'SIMULATED CONTACT' : 'OUT OF RANGE'} | EL ${signed(cur.el)} | ${cur.slant.toFixed(0)} km away`;
   pass.style.color = aos || C.forceDl ? '#7fb08a' : '#cfd4dc';
